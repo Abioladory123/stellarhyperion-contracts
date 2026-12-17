@@ -21,3 +21,4 @@ export function comparePackageFiles(
   expected: Map<string, Buffer>,
 ): PackageDifferences;
 export function smokeTestPackage(files: Map<string, Buffer>): void;
+export function verifyConsumerTypes(files: Map<string, Buffer>, tscBinPath?: string): void;

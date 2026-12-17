@@ -328,17 +328,30 @@ export function comparePackageFiles(actual, expected) {
   return { changed, missing, extra };
 }
 
+const DEFAULT_TSC_BIN = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "node_modules",
+  "typescript7",
+  "bin",
+  "tsc",
+);
+
+function populateConsumerPackage(files, temporary) {
+  const packageRoot = join(temporary, "consumer", "node_modules", "@hyperion", "protocol");
+  for (const [path, contents] of files) {
+    const target = resolve(packageRoot, ...path.split("/"));
+    if (!target.startsWith(`${packageRoot}${sep}`)) throw new Error(`unsafe smoke path: ${path}`);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, contents, { flag: "wx", mode: 0o644 });
+  }
+  return join(temporary, "consumer");
+}
+
 export function smokeTestPackage(files) {
   const temporary = mkdtempSync(join(tmpdir(), "hyperion-protocol-smoke-"));
   try {
-    const packageRoot = join(temporary, "consumer", "node_modules", "@hyperion", "protocol");
-    for (const [path, contents] of files) {
-      const target = resolve(packageRoot, ...path.split("/"));
-      if (!target.startsWith(`${packageRoot}${sep}`)) throw new Error(`unsafe smoke path: ${path}`);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, contents, { flag: "wx", mode: 0o644 });
-    }
-    const entry = join(temporary, "consumer");
+    const entry = populateConsumerPackage(files, temporary);
     const script = [
       'import * as protocol from "@hyperion/protocol";',
       'import * as abi from "@hyperion/protocol/abi";',
@@ -353,6 +366,119 @@ export function smokeTestPackage(files) {
     });
   } catch (error) {
     throw new Error(`isolated package export smoke test failed: ${error.message}`);
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+function runConsumerTsc(tscBin, entry, tsconfigName) {
+  try {
+    const stdout = execFileSync(process.execPath, [tscBin, "-p", tsconfigName], {
+      cwd: entry,
+      encoding: "utf8",
+      timeout: 30000,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return { ok: true, output: stdout };
+  } catch (error) {
+    const output = `${error.stdout ?? ""}${error.stderr ?? ""}`;
+    return { ok: false, output, message: error.message };
+  }
+}
+
+/**
+ * Compile an isolated TypeScript consumer against the packaged declarations to verify
+ * that public amount and route types preserve `bigint` (exact values compile; `number`
+ * conversions fail typechecking).
+ */
+export function verifyConsumerTypes(files, tscBinPath = DEFAULT_TSC_BIN) {
+  const tscBin = resolve(tscBinPath);
+  if (!existsSync(tscBin)) {
+    throw new Error(`TypeScript compiler not found at ${tscBin}`);
+  }
+  const temporary = mkdtempSync(join(tmpdir(), "hyperion-protocol-types-"));
+  try {
+    const entry = populateConsumerPackage(files, temporary);
+    writeFileSync(
+      join(entry, "package.json"),
+      JSON.stringify({ name: "hyperion-consumer-check", private: true, type: "module" }),
+      { flag: "wx", mode: 0o644 },
+    );
+    const baseOptions = {
+      target: "ES2023",
+      lib: ["ES2023"],
+      module: "NodeNext",
+      moduleResolution: "NodeNext",
+      strict: true,
+      skipLibCheck: true,
+      noEmit: true,
+    };
+    writeFileSync(
+      join(entry, "tsconfig.positive.json"),
+      JSON.stringify({ compilerOptions: baseOptions, files: ["positive.ts"] }),
+      { flag: "wx", mode: 0o644 },
+    );
+    writeFileSync(
+      join(entry, "tsconfig.negative.json"),
+      JSON.stringify({ compilerOptions: baseOptions, files: ["negative.ts"] }),
+      { flag: "wx", mode: 0o644 },
+    );
+    writeFileSync(
+      join(entry, "positive.ts"),
+      [
+        'import {',
+        "  RouteKind,",
+        "  ROUTE_META,",
+        "  applyFee,",
+        "  convertDecimalsExact,",
+        "  type ConvertResult,",
+        "  type FeeSplit,",
+        "  type RouteMeta,",
+        '} from "@hyperion/protocol";',
+        "",
+        "const route: RouteMeta = ROUTE_META[RouteKind.Cctp];",
+        "const split: FeeSplit = applyFee(10_000_000n, 30);",
+        "const net: bigint = split.net;",
+        "const converted: bigint = convertDecimalsExact(net, 7, 6);",
+        "const exact: ConvertResult = { converted, dust: 0n };",
+        "void route;",
+        "void exact;",
+        "",
+      ].join("\n"),
+      { flag: "wx", mode: 0o644 },
+    );
+    writeFileSync(
+      join(entry, "negative.ts"),
+      [
+        'import { RouteKind, applyFee, type RouteMeta } from "@hyperion/protocol";',
+        "",
+        "const route: RouteMeta[\"kind\"] = RouteKind.Cctp;",
+        "const invalid = applyFee(10_000_000, 30);",
+        "void route;",
+        "void invalid;",
+        "",
+      ].join("\n"),
+      { flag: "wx", mode: 0o644 },
+    );
+
+    const positive = runConsumerTsc(tscBin, entry, "tsconfig.positive.json");
+    if (!positive.ok) {
+      throw new Error(
+        `positive consumer typecheck failed: ${positive.output || positive.message}`,
+      );
+    }
+
+    const negative = runConsumerTsc(tscBin, entry, "tsconfig.negative.json");
+    if (negative.ok) {
+      throw new Error(
+        "negative consumer typecheck unexpectedly succeeded; number was accepted for bigint amount",
+      );
+    }
+    if (!/number.*bigint|TS2345|TS2322/.test(negative.output)) {
+      throw new Error(
+        `negative consumer typecheck failed for an unexpected reason: ${negative.output || negative.message}`,
+      );
+    }
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }

@@ -12,6 +12,7 @@ import {
   readRegularFile,
   sha256,
   smokeTestPackage,
+  verifyConsumerTypes,
 } from "./archive.mjs";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -70,11 +71,12 @@ function main(args) {
     throw new Error("archive differs from a clean SDK build");
   }
   smokeTestPackage(expected);
+  verifyConsumerTypes(expected);
   process.stdout.write(
     `verified ${String(expected.size)} packaged files; archive sha256 ${sha256(supplied)}\n`,
   );
   process.stdout.write(
-    'isolated imports succeeded: "@hyperion/protocol" and "@hyperion/protocol/abi"\n',
+    'isolated imports and consumer bigint types succeeded: "@hyperion/protocol" and "@hyperion/protocol/abi"\n',
   );
 }
 

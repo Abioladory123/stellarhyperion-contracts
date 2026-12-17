@@ -99,68 +99,18 @@ jobs:
         working-directory: packages/protocol
         run: npm run check
 
-      - name: The committed ABI has to match the build
-        # The most load bearing step in this job.
-        #
-        # src/abi is generated from the Foundry artifacts. If somebody changes a contract and does
-        # not regenerate, or hand edits a generated file, the SDK and the chain start disagreeing,
-        # and the failure mode is not an error. It is a decode that returns a plausible value from
-        # the wrong field, which on this codebase means naming the wrong error or crediting the
-        # wrong sub account.
-        #
-        # parity.test.ts already regenerates in memory and compares, so npm run check above would
-        # catch most of this. This step catches the rest: a file that is byte identical in content
-        # but was never committed, and a new generated module that nobody added. It is cheap and
-        # it checks the thing the repository actually ships.
-        working-directory: packages/protocol
+      - name: Validate contributor doc references
         run: |
           set -euo pipefail
-          npm run gen
+          python3 -B .github/scripts/validate_doc_references.py
+          python3 -B -m unittest discover -s .github/scripts -p test_validate_doc_references.py -v
 
-          dirty=0
-          if ! git diff --quiet -- src/abi; then
-            dirty=1
-          fi
-          untracked=$(git ls-files --others --exclude-standard -- src/abi)
-          if [ -n "$untracked" ]; then
-            dirty=1
-          fi
-
-          if [ "$dirty" -ne 0 ]; then
-            echo "The committed ABI does not match what the current contracts compile to."
-            echo
-            echo "Changed:"
-            git --no-pager diff --stat -- src/abi
-            if [ -n "$untracked" ]; then
-              echo
-              echo "Generated but never committed:"
-              echo "$untracked"
-            fi
-            echo
-            echo "Fix it by running the generator and committing the result, not by editing"
-            echo "src/abi by hand:"
-            echo
-            echo "    cd evm && forge build"
-            echo "    cd ../packages/protocol && npm run gen"
-            echo
-            {
-              echo "### The committed ABI has drifted"
-              echo
-              echo "\`packages/protocol/src/abi\` is generated from the Foundry build and does not"
-              echo "match the current contracts. Run \`forge build\` in \`evm\`, then"
-              echo "\`npm run gen\` in \`packages/protocol\`, and commit what it writes."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-
-          echo "The committed ABI matches the build."
-
-      - name: Show the full diff if the generator moved anything else
-        # A diagnostic, not a gate. If the step above failed, this prints the whole diff so a
-        # reviewer can see what moved without checking out the branch.
-        if: failure()
+      - name: Detect stale generated contract interface artifacts
+        # Regenerate the ABI and error modules into an isolated temporary directory, compare
+        # meaningful content against packages/protocol/src/abi, and report source and output paths
+        # for any stale, missing, or unexpected artifact without mutating the working tree.
         working-directory: packages/protocol
-        run: git --no-pager diff -- src/abi || true
+        run: npm run gen:check
 
       - name: Release and independently verify the SDK archive
         working-directory: packages/protocol
