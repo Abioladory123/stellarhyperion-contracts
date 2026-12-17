@@ -168,3 +168,4 @@ jobs:
           set -euo pipefail
           npm run release -- --out "$RUNNER_TEMP/hyperion-protocol.tgz"
           npm run verify:archive -- "$RUNNER_TEMP/hyperion-protocol.tgz"
+          npm run verify:exports -- --archive "$RUNNER_TEMP/hyperion-protocol.tgz"
