@@ -328,15 +328,60 @@ export function comparePackageFiles(actual, expected) {
   return { changed, missing, extra };
 }
 
-export function extractPackageFiles(files, destinationRoot) {
-  for (const [path, contents] of files) {
-    const target = resolve(destinationRoot, ...path.split("/"));
-    if (!target.startsWith(`${destinationRoot}${sep}`)) {
-      throw new Error(`unsafe package path: ${path}`);
-    }
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, contents, { flag: "wx", mode: 0o644 });
+export function inspectPackageArchive(input) {
+  if (!Buffer.isBuffer(input) || input.length === 0 || input.length > MAX_ARCHIVE_BYTES) {
+    throw new Error("archive must be a non-empty bounded buffer");
   }
+  const archiveSha256 = sha256(input);
+  let tar;
+  try {
+    tar = gunzipSync(input, { maxOutputLength: MAX_UNCOMPRESSED_BYTES });
+  } catch (error) {
+    throw new Error(`invalid gzip archive: ${error.message}`);
+  }
+  const files = parsePackageArchive(input);
+  const inventory = [...files.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([path, contents]) => ({
+      path,
+      size: contents.length,
+      sha256: sha256(contents),
+    }));
+  return {
+    archiveSha256,
+    tarSha256: sha256(tar),
+    inventory,
+    files,
+  };
+}
+
+export function compareArchiveReproducibility(leftInput, rightInput) {
+  const left = inspectPackageArchive(leftInput);
+  const right = inspectPackageArchive(rightInput);
+  const differences = comparePackageFiles(left.files, right.files);
+  const uncompressedInventoryMatch =
+    left.inventory.length === right.inventory.length &&
+    left.inventory.every(
+      (entry, index) =>
+        entry.path === right.inventory[index].path &&
+        entry.size === right.inventory[index].size &&
+        entry.sha256 === right.inventory[index].sha256,
+    );
+  const semanticContentMatch =
+    differences.changed.length === 0 &&
+    differences.missing.length === 0 &&
+    differences.extra.length === 0;
+  return {
+    leftArchiveSha256: left.archiveSha256,
+    rightArchiveSha256: right.archiveSha256,
+    archiveHashMatch: left.archiveSha256 === right.archiveSha256,
+    leftTarSha256: left.tarSha256,
+    rightTarSha256: right.tarSha256,
+    uncompressedInventoryMatch,
+    semanticContentMatch,
+    inventory: left.inventory,
+    differences,
+  };
 }
 
 export function smokeTestPackage(files) {

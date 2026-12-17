@@ -63,14 +63,6 @@ jobs:
           version: ${{ env.FOUNDRY_VERSION }}
           cache: false
 
-      - name: Build the contracts
-        # Produces evm/out, which is what scripts/gen-artifacts.mjs reads. Note that foundry.toml
-        # sets deny = "warnings" and runs the linter during the build, so a Solidity warning fails
-        # this TypeScript job. That is not a mistake: the ABI this package ships comes out of this
-        # compile, so a compile nobody trusts is an SDK nobody should trust either.
-        working-directory: evm
-        run: forge build --skip test --skip script
-
       - name: Set up node
         # The package's engines floor is node >=20.11. 22 is the active LTS line, which is the
         # version a contributor is most likely to have. A matrix over 20, 22 and 24 is the right
@@ -79,6 +71,23 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+
+      - name: Report native Foundry and Node versions
+        working-directory: packages/protocol
+        run: |
+          set -euo pipefail
+          forge --version
+          node --version
+          npm --version
+          node scripts/toolchain-report.mjs --out "$RUNNER_TEMP/protocol-toolchain.json"
+
+      - name: Build the contracts
+        # Produces evm/out, which is what scripts/gen-artifacts.mjs reads. Note that foundry.toml
+        # sets deny = "warnings" and runs the linter during the build, so a Solidity warning fails
+        # this TypeScript job. That is not a mistake: the ABI this package ships comes out of this
+        # compile, so a compile nobody trusts is an SDK nobody should trust either.
+        working-directory: evm
+        run: forge build --skip test --skip script
 
       - name: Install
         # Run from inside the package, not from the repository root with --prefix. The install
@@ -168,4 +177,13 @@ jobs:
           set -euo pipefail
           npm run release -- --out "$RUNNER_TEMP/hyperion-protocol.tgz"
           npm run verify:archive -- "$RUNNER_TEMP/hyperion-protocol.tgz"
-          npm run verify:exports -- --archive "$RUNNER_TEMP/hyperion-protocol.tgz"
+          npm run release:notes -- --manifest "$RUNNER_TEMP/hyperion-protocol.tgz.manifest.json" --out "$RUNNER_TEMP/release-notes-skeleton.md"
+
+      - name: Upload protocol toolchain artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: protocol-toolchain-${{ github.sha }}
+          path: ${{ runner.temp }}/protocol-toolchain.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,12 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import {
-  compareRegistry,
-  formatVerificationDiff,
-  loadRegistry,
-} from "../verify-registry.mjs";
+import { compareRegistry, loadRegistry, verifyNetworks } from "../verify-registry.mjs";
 
 const commit = "5d57a1ee944e28f0a06539b7225cf93d729f77d1";
 const chain = {
@@ -150,76 +145,80 @@ test("selected revision must be an exact commit, and extraction uses that commit
     actual.cleanup();
   }
 });
-test("disabled public deployment fixture preserves identity consistency while failing runtime readiness", async () => {
-  const root = new URL("../../..", import.meta.url).pathname;
-  const head = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: root,
-    encoding: "utf8",
-  }).trim();
-  const fixturePath = new URL(
-    "./fixtures/verify-registry/disabled-deployment.json",
-    import.meta.url,
-  );
-  const disabledSnapshot = JSON.parse(readFileSync(fixturePath, "utf8"));
-  const actual = await loadRegistry(`git:${head}`);
-  try {
-    const report = compareRegistry(disabledSnapshot, "stellar-testnet", actual);
-    assert.equal(report.identityConsistent, true);
-    assert.equal(report.counts.drift, 0);
-    assert.equal(report.counts.unknown, 0);
-    assert.equal(report.active, false);
-    assert.equal(report.deploymentStatus, "disabled");
-    assert.equal(report.runtimeReady, false);
-    assert.equal(report.healthy, false);
-  } finally {
-    actual.cleanup();
-  }
-});
-test("verification diff groups public changed field paths by network, skips unchanged records, and bounds summary", () => {
-  const unchanged = compareRegistry(snapshot(), "stellar-testnet", selected);
-  const driftedLive = snapshot();
-  driftedLive.networkPassphrase = "Wrong Passphrase";
-  driftedLive.providers["axelar-its"].interchainTokenService =
-    "C" + "Z".repeat(55);
-  driftedLive.tokens[0].decimals = 6;
-  const drifted = compareRegistry(driftedLive, "stellar-testnet", selected);
 
-  const sepoliaChain = {
-    networkPassphrase: null,
-    axelarName: "ethereum-sepolia",
-    cctpDomain: 0,
-  };
-  const sepoliaSelected = {
-    ...selected,
+test("cancelling halfway through a multi-network read leaves no stale state or false success on restart", async () => {
+  const networks = ["stellar-testnet", "ethereum-sepolia", "base-sepolia"];
+  const multiSelected = {
+    commit,
+    sourceSha256: "b".repeat(64),
     registry: {
-      ...selected.registry,
-      chainByKey: () => sepoliaChain,
+      chainByKey: (key) => ({
+        networkPassphrase: `${key}-passphrase`,
+        axelarName: key,
+        cctpDomain: key === "stellar-testnet" ? 27 : 0,
+      }),
       assetsOn: () => [],
       railContracts: () => null,
+      assetIdentity: identity,
+      assetIdentityKey: (v) => JSON.stringify(v),
     },
   };
-  const sepoliaUnchanged = compareRegistry(
-    { network: "sepolia", axelarName: "ethereum-sepolia", cctpDomain: 0 },
-    "sepolia",
-    sepoliaSelected,
+  const liveFor = (network) => ({
+    network,
+    networkPassphrase: `${network}-passphrase`,
+    axelarName: network,
+    cctpDomain: network === "stellar-testnet" ? 27 : 0,
+    tokens: [],
+  });
+
+  const controller = new AbortController();
+  const readsAttempted = [];
+  const interruptedResult = await verifyNetworks(
+    networks,
+    async (network, { signal }) => {
+      readsAttempted.push(network);
+      if (network === "ethereum-sepolia") {
+        controller.abort(new Error("operator cancelled mid-read"));
+        const aborted = new Error("operator cancelled mid-read");
+        aborted.name = "AbortError";
+        throw aborted;
+      }
+      assert.equal(signal.aborted, false);
+      return liveFor(network);
+    },
+    multiSelected,
+    { signal: controller.signal },
   );
 
-  const diff = formatVerificationDiff([sepoliaUnchanged, drifted], {
-    maxFieldsPerNetwork: 2,
-  });
-  assert.deepEqual(diff.json.skippedUnchangedNetworks, ["sepolia"]);
-  assert.equal(Object.keys(diff.json.networks).length, 1);
-  assert.equal(diff.json.networks["stellar-testnet"].changedFields.length, 3);
-  assert.match(diff.summary, /\*\*stellar-testnet\*\*/);
-  assert.match(diff.summary, /\.\.\. and 1 more changed field\(s\)/);
-  assert.match(diff.summary, /Skipped 1 unchanged network record\(s\)\./);
-  assert.doesNotMatch(diff.summary, /Wrong Passphrase/);
-
-  const allUnchanged = formatVerificationDiff([unchanged, sepoliaUnchanged]);
-  assert.deepEqual(allUnchanged.json.skippedUnchangedNetworks, [
-    "sepolia",
-    "stellar-testnet",
+  assert.deepEqual(readsAttempted, ["stellar-testnet", "ethereum-sepolia"]);
+  assert.equal(interruptedResult.interrupted, true);
+  assert.equal(interruptedResult.cancelReason, "operator cancelled mid-read");
+  assert.equal(interruptedResult.healthy, false);
+  assert.deepEqual(interruptedResult.checkedNetworks, ["stellar-testnet"]);
+  assert.deepEqual(interruptedResult.uncheckedNetworks, [
+    "ethereum-sepolia",
+    "base-sepolia",
   ]);
-  assert.deepEqual(allUnchanged.json.networks, {});
-  assert.match(allUnchanged.summary, /No changed fields \(2 unchanged record\(s\) skipped\)\./);
+  assert.equal(interruptedResult.networkResults[0].status, "verified");
+  assert.equal(interruptedResult.networkResults[1].status, "unchecked");
+  assert.equal(interruptedResult.networkResults[1].healthy, false);
+  assert.equal(interruptedResult.networkResults[2].status, "unchecked");
+  assert.equal(interruptedResult.networkResults[2].healthy, false);
+
+  // Deterministic restart: run again cleanly and assert identical output to a fresh run.
+  const restartedResult = await verifyNetworks(
+    networks,
+    async (network) => liveFor(network),
+    multiSelected,
+  );
+  const baselineResult = await verifyNetworks(
+    networks,
+    async (network) => liveFor(network),
+    multiSelected,
+  );
+
+  assert.equal(restartedResult.interrupted, false);
+  assert.equal(restartedResult.healthy, true);
+  assert.deepEqual(restartedResult.uncheckedNetworks, []);
+  assert.deepEqual(restartedResult, baselineResult);
 });

@@ -8,6 +8,31 @@ export interface PackageDifferences {
   extra: Array<{ path: string; sha256: string }>;
 }
 
+export interface ArchiveInventoryEntry {
+  path: string;
+  size: number;
+  sha256: string;
+}
+
+export interface InspectedPackageArchive {
+  archiveSha256: string;
+  tarSha256: string;
+  inventory: ArchiveInventoryEntry[];
+  files: Map<string, Buffer>;
+}
+
+export interface ArchiveReproducibilityReport {
+  leftArchiveSha256: string;
+  rightArchiveSha256: string;
+  archiveHashMatch: boolean;
+  leftTarSha256: string;
+  rightTarSha256: string;
+  uncompressedInventoryMatch: boolean;
+  semanticContentMatch: boolean;
+  inventory: ArchiveInventoryEntry[];
+  differences: PackageDifferences;
+}
+
 export const MAX_ARCHIVE_BYTES: number;
 export function readRegularFile(path: string, maximum?: number): Buffer;
 export function sha256(value: Uint8Array): string;
@@ -20,5 +45,9 @@ export function comparePackageFiles(
   actual: Map<string, Buffer>,
   expected: Map<string, Buffer>,
 ): PackageDifferences;
-export function extractPackageFiles(files: Map<string, Buffer>, destinationRoot: string): void;
+export function inspectPackageArchive(input: Buffer): InspectedPackageArchive;
+export function compareArchiveReproducibility(
+  leftInput: Buffer,
+  rightInput: Buffer,
+): ArchiveReproducibilityReport;
 export function smokeTestPackage(files: Map<string, Buffer>): void;
