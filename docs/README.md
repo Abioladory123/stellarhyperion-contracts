@@ -11,6 +11,8 @@ divergence.
 
 `TESTNET_ACTIVATION.md` records the current supported ITS lane, reviewed paid-transfer artifacts, operator commands and the required acceptance test.
 
+`DEPLOYMENT_VERIFICATION.md` documents `script/stellar/verify-registry.mjs` exit codes, machine-readable JSON output, bounded PR diff formatting, and local-fixture automation examples.
+
 `claim-operations.md` documents claim provenance compatibility, liability and recipient preview views, and paused-departure behavior.
 
 `HOSTILE_FIXTURES.md` documents the test-only hostile Soroban token and rail-receiver fixtures, what each mode does at the router's real boundaries, and the rollback invariants the suite asserts.

@@ -1,0 +1,25 @@
+{
+  "network": "stellar-testnet",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "axelarName": "stellar-2026-q1-2",
+  "cctpDomain": 27,
+  "tokens": [
+    {
+      "family": "stellar",
+      "chain": "stellar-testnet",
+      "representation": "native",
+      "code": "USDC",
+      "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "symbol": "USDC",
+      "decimals": 7
+    }
+  ],
+  "providers": {
+    "axelar-its": {
+      "chainName": { "status": "unavailable" },
+      "interchainTokenService": { "status": "unavailable" },
+      "gasService": "CCLZOCGHHC6F6JCZHEUP53LDQHRBPPCNRYXOVFZFS3O63OGRC47CKCGV",
+      "gateway": "CB2JYOOZPHO43R57TC5PXV22QICKIDC5NKRF62BZG2J6JYFUIQPIAYY3"
+    }
+  }
+}

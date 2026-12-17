@@ -627,9 +627,7 @@ Provider snapshots use registry field names under `providers.cctp` and `provider
 including `interchainTokenService`, `gasService`, `gateway`, and `chainName` where present.
 Stellar identifiers, issuers, passphrases and provider chain names compare exactly; EVM address
 casing compares semantically. Unknown and inferred fields both prevent a healthy ready report.
-The input snapshot remains recorded read-only observations, not proof of public-network finality.
-See `DEPLOYMENT_IDENTITY_TROUBLESHOOTING.md` for the deployment identity troubleshooting matrix
-(network mismatch, stale archive, absent optional chain, and local fixture scenarios).
+The input snapshot remains recorded read-only observations, not proof of public-network finality. See `DEPLOYMENT_VERIFICATION.md` for exit codes, machine-readable JSON schemas, bounded PR diff output, and local-fixture automation examples.
 
 ## Durable deployment recovery
 

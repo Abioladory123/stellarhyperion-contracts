@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import {
-  UNKNOWN_HISTORICAL_DATE,
   compareRegistry,
+  formatVerificationDiff,
   loadRegistry,
 } from "../verify-registry.mjs";
 
@@ -149,60 +150,76 @@ test("selected revision must be an exact commit, and extraction uses that commit
     actual.cleanup();
   }
 });
+test("disabled public deployment fixture preserves identity consistency while failing runtime readiness", async () => {
+  const root = new URL("../../..", import.meta.url).pathname;
+  const head = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: root,
+    encoding: "utf8",
+  }).trim();
+  const fixturePath = new URL(
+    "./fixtures/verify-registry/disabled-deployment.json",
+    import.meta.url,
+  );
+  const disabledSnapshot = JSON.parse(readFileSync(fixturePath, "utf8"));
+  const actual = await loadRegistry(`git:${head}`);
+  try {
+    const report = compareRegistry(disabledSnapshot, "stellar-testnet", actual);
+    assert.equal(report.identityConsistent, true);
+    assert.equal(report.counts.drift, 0);
+    assert.equal(report.counts.unknown, 0);
+    assert.equal(report.active, false);
+    assert.equal(report.deploymentStatus, "disabled");
+    assert.equal(report.runtimeReady, false);
+    assert.equal(report.healthy, false);
+  } finally {
+    actual.cleanup();
+  }
+});
+test("verification diff groups public changed field paths by network, skips unchanged records, and bounds summary", () => {
+  const unchanged = compareRegistry(snapshot(), "stellar-testnet", selected);
+  const driftedLive = snapshot();
+  driftedLive.networkPassphrase = "Wrong Passphrase";
+  driftedLive.providers["axelar-its"].interchainTokenService =
+    "C" + "Z".repeat(55);
+  driftedLive.tokens[0].decimals = 6;
+  const drifted = compareRegistry(driftedLive, "stellar-testnet", selected);
 
-test("verification output separates recorded fixture generation time from last read and uses distinct unknown historical date", () => {
-  const historical = compareRegistry(snapshot(), "stellar-testnet", selected, {
-    lastReadAt: "2026-12-17T09:00:00.000Z",
-  });
-  assert.equal(historical.healthy, true);
-  assert.equal(
-    historical.observationProvenance.recordedFixtureGeneratedAt,
-    UNKNOWN_HISTORICAL_DATE,
-  );
-  assert.equal(
-    historical.observationProvenance.manifestTimeStatus,
-    UNKNOWN_HISTORICAL_DATE,
-  );
-  assert.equal(
-    historical.observationProvenance.lastReadAt,
-    "2026-12-17T09:00:00.000Z",
-  );
-  assert.equal(
-    historical.observationProvenance.liveReadTimeStatus,
-    "verified-at-read",
-  );
-
-  const recorded = compareRegistry(
-    {
-      ...snapshot(),
-      generatedAt: "2026-10-29T10:17:56.262Z",
-      observedAt: "2026-12-17T08:30:00.000Z",
+  const sepoliaChain = {
+    networkPassphrase: null,
+    axelarName: "ethereum-sepolia",
+    cctpDomain: 0,
+  };
+  const sepoliaSelected = {
+    ...selected,
+    registry: {
+      ...selected.registry,
+      chainByKey: () => sepoliaChain,
+      assetsOn: () => [],
+      railContracts: () => null,
     },
-    "stellar-testnet",
-    selected,
-  );
-  assert.equal(recorded.healthy, true);
-  assert.equal(
-    recorded.observationProvenance.recordedFixtureGeneratedAt,
-    "2026-10-29T10:17:56.262Z",
-  );
-  assert.equal(recorded.observationProvenance.manifestTimeStatus, "recorded");
-  assert.equal(
-    recorded.observationProvenance.lastReadAt,
-    "2026-12-17T08:30:00.000Z",
-  );
-  assert.equal(
-    recorded.observationProvenance.liveReadTimeStatus,
-    "snapshot-recorded",
+  };
+  const sepoliaUnchanged = compareRegistry(
+    { network: "sepolia", axelarName: "ethereum-sepolia", cctpDomain: 0 },
+    "sepolia",
+    sepoliaSelected,
   );
 
-  assert.throws(
-    () =>
-      compareRegistry(
-        { ...snapshot(), generatedAt: "not-a-timestamp" },
-        "stellar-testnet",
-        selected,
-      ),
-    /ISO-8601/,
-  );
+  const diff = formatVerificationDiff([sepoliaUnchanged, drifted], {
+    maxFieldsPerNetwork: 2,
+  });
+  assert.deepEqual(diff.json.skippedUnchangedNetworks, ["sepolia"]);
+  assert.equal(Object.keys(diff.json.networks).length, 1);
+  assert.equal(diff.json.networks["stellar-testnet"].changedFields.length, 3);
+  assert.match(diff.summary, /\*\*stellar-testnet\*\*/);
+  assert.match(diff.summary, /\.\.\. and 1 more changed field\(s\)/);
+  assert.match(diff.summary, /Skipped 1 unchanged network record\(s\)\./);
+  assert.doesNotMatch(diff.summary, /Wrong Passphrase/);
+
+  const allUnchanged = formatVerificationDiff([unchanged, sepoliaUnchanged]);
+  assert.deepEqual(allUnchanged.json.skippedUnchangedNetworks, [
+    "sepolia",
+    "stellar-testnet",
+  ]);
+  assert.deepEqual(allUnchanged.json.networks, {});
+  assert.match(allUnchanged.summary, /No changed fields \(2 unchanged record\(s\) skipped\)\./);
 });

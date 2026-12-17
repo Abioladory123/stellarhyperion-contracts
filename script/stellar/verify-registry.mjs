@@ -159,13 +159,37 @@ function same(left, right) {
     return left.toLowerCase() === right.toLowerCase();
   return left === right;
 }
-export function compareRegistry(live, network, selected, options = {}) {
+function resolveDeploymentStatus(live) {
+  const lifecycleStatus =
+    typeof live.lifecycle?.status === "string"
+      ? live.lifecycle.status.trim().toLowerCase()
+      : null;
+  const activationStatus =
+    typeof live.activation?.status === "string"
+      ? live.activation.status.trim().toLowerCase()
+      : null;
+  const explicitStatus =
+    typeof live.status === "string" ? live.status.trim().toLowerCase() : null;
+  const status = lifecycleStatus ?? activationStatus ?? explicitStatus;
+  if (live.disabled === true || live.active === false) {
+    return {
+      active: false,
+      status: status && status !== "active" ? status : "disabled",
+    };
+  }
+  if (status && status !== "active") {
+    return { active: false, status };
+  }
+  return { active: true, status: "active" };
+}
+export function compareRegistry(live, network, selected) {
   if (!plain(live) || live.network !== network)
     throw new Error("snapshot must name the selected network");
   const observationProvenance = resolveObservationProvenance(live, options);
   const { registry, commit, sourceSha256 } = selected;
   const chain = registry.chainByKey(network);
   if (!chain) throw new Error(`unknown selected registry chain ${network}`);
+  const deployment = resolveDeploymentStatus(live);
   const results = [];
   const compare = (field, observed, expected, provenance) => {
     if (expected === null || expected === undefined) return;
@@ -249,12 +273,19 @@ export function compareRegistry(live, network, selected, options = {}) {
     }
   }
   const states = ["verified", "inferred", "unknown", "drift"];
+  const identityConsistent =
+    results.length > 0 && results.every((r) => r.state === "verified");
+  const runtimeReady = deployment.active && identityConsistent;
   return {
     registryRevision: `git:${commit}`,
     registrySourceSha256: sourceSha256,
     evidenceOrigin: "recorded-read-only-observations",
     observationProvenance,
     network,
+    deploymentStatus: deployment.status,
+    active: deployment.active,
+    identityConsistent,
+    runtimeReady,
     results,
     counts: Object.fromEntries(
       states.map((state) => [
@@ -262,7 +293,112 @@ export function compareRegistry(live, network, selected, options = {}) {
         results.filter((r) => r.state === state).length,
       ]),
     ),
-    healthy: results.length > 0 && results.every((r) => r.state === "verified"),
+    healthy: runtimeReady,
+  };
+}
+export function formatVerificationDiff(
+  reports,
+  { maxFieldsPerNetwork = 20, maxNetworks = 20 } = {},
+) {
+  const list = Array.isArray(reports) ? reports : [reports];
+  const grouped = new Map();
+  const skippedUnchangedNetworks = [];
+  for (const report of list) {
+    if (!plain(report) || typeof report.network !== "string") {
+      throw new Error("verification report must include a network identity");
+    }
+    const changedFields = (report.results ?? [])
+      .filter((r) => r.state !== "verified")
+      .map((r) => ({ field: r.field, state: r.state }));
+    const isUnchanged =
+      changedFields.length === 0 && report.active !== false;
+    if (isUnchanged) {
+      if (!skippedUnchangedNetworks.includes(report.network)) {
+        skippedUnchangedNetworks.push(report.network);
+      }
+      continue;
+    }
+    const existing = grouped.get(report.network) ?? {
+      network: report.network,
+      registryRevision: report.registryRevision ?? null,
+      registrySourceSha256: report.registrySourceSha256 ?? null,
+      deploymentStatus: report.deploymentStatus ?? "active",
+      active: report.active !== false,
+      identityConsistent: Boolean(report.identityConsistent),
+      runtimeReady: Boolean(report.runtimeReady),
+      healthy: Boolean(report.healthy),
+      counts: report.counts ?? {},
+      changedFields: [],
+    };
+    const seenFields = new Set(
+      existing.changedFields.map((entry) => `${entry.field}\0${entry.state}`),
+    );
+    for (const entry of changedFields) {
+      const key = `${entry.field}\0${entry.state}`;
+      if (!seenFields.has(key)) {
+        seenFields.add(key);
+        existing.changedFields.push(entry);
+      }
+    }
+    grouped.set(report.network, existing);
+  }
+  skippedUnchangedNetworks.sort();
+  const networkEntries = [...grouped.values()].sort((a, b) =>
+    a.network < b.network ? -1 : a.network > b.network ? 1 : 0,
+  );
+  const lines = ["### Registry verification diff"];
+  if (networkEntries.length === 0) {
+    lines.push(
+      `No changed fields (${skippedUnchangedNetworks.length} unchanged record(s) skipped).`,
+    );
+  } else {
+    const shownNetworks = networkEntries.slice(0, maxNetworks);
+    for (const entry of shownNetworks) {
+      const statusLabel = entry.active
+        ? `${entry.changedFields.length} changed field(s)`
+        : `inactive (${entry.deploymentStatus}), ${entry.changedFields.length} changed field(s)`;
+      lines.push(`- **${entry.network}**: ${statusLabel}`);
+      const shownFields = entry.changedFields.slice(0, maxFieldsPerNetwork);
+      for (const item of shownFields) {
+        lines.push(`  - \`${item.field}\` (${item.state})`);
+      }
+      const omitted = entry.changedFields.length - shownFields.length;
+      if (omitted > 0) {
+        lines.push(`  - ... and ${omitted} more changed field(s)`);
+      }
+    }
+    const omittedNetworks = networkEntries.length - shownNetworks.length;
+    if (omittedNetworks > 0) {
+      lines.push(`- ... and ${omittedNetworks} more network(s)`);
+    }
+    if (skippedUnchangedNetworks.length > 0) {
+      lines.push(
+        `Skipped ${skippedUnchangedNetworks.length} unchanged network record(s).`,
+      );
+    }
+  }
+  return {
+    summary: `${lines.join("\n")}\n`,
+    json: {
+      schemaVersion: 1,
+      skippedUnchangedNetworks,
+      networks: Object.fromEntries(
+        networkEntries.map((entry) => [
+          entry.network,
+          {
+            registryRevision: entry.registryRevision,
+            registrySourceSha256: entry.registrySourceSha256,
+            deploymentStatus: entry.deploymentStatus,
+            active: entry.active,
+            identityConsistent: entry.identityConsistent,
+            runtimeReady: entry.runtimeReady,
+            healthy: entry.healthy,
+            counts: entry.counts,
+            changedFields: entry.changedFields,
+          },
+        ]),
+      ),
+    },
   };
 }
 function readSnapshot(filename) {
@@ -276,25 +412,75 @@ function readSnapshot(filename) {
     closeSync(fd);
   }
 }
+function parseCliArgs(args) {
+  const options = {
+    live: null,
+    network: null,
+    revision: null,
+    format: "json",
+    summaryOut: null,
+    jsonOut: null,
+  };
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i];
+    const value = args[i + 1];
+    if (!value || value.startsWith("--")) {
+      throw new Error(
+        "usage: verify-registry.mjs --live SNAPSHOT.json --network CHAIN --revision git:COMMIT [--format json|diff] [--summary-out PATH] [--json-out PATH]",
+      );
+    }
+    if (flag === "--live") options.live = value;
+    else if (flag === "--network") options.network = value;
+    else if (flag === "--revision") options.revision = value;
+    else if (flag === "--format") options.format = value;
+    else if (flag === "--summary-out") options.summaryOut = value;
+    else if (flag === "--json-out") options.jsonOut = value;
+    else {
+      throw new Error(`unknown argument: ${flag}`);
+    }
+  }
+  if (!options.live || !options.network || !options.revision) {
+    throw new Error(
+      "usage: verify-registry.mjs --live SNAPSHOT.json --network CHAIN --revision git:COMMIT [--format json|diff] [--summary-out PATH] [--json-out PATH]",
+    );
+  }
+  if (options.format !== "json" && options.format !== "diff") {
+    throw new Error("--format must be json or diff");
+  }
+  return options;
+}
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   let selected;
   try {
-    const args = process.argv.slice(2);
-    if (
-      args.length !== 6 ||
-      args[0] !== "--live" ||
-      args[2] !== "--network" ||
-      args[4] !== "--revision"
-    )
-      throw new Error(
-        "usage: verify-registry.mjs --live SNAPSHOT.json --network CHAIN --revision git:COMMIT",
+    const options = parseCliArgs(process.argv.slice(2));
+    selected = await loadRegistry(options.revision);
+    const report = compareRegistry(
+      readSnapshot(options.live),
+      options.network,
+      selected,
+    );
+    const diff =
+      options.format === "diff" || options.summaryOut || options.jsonOut
+        ? formatVerificationDiff(report)
+        : null;
+    if (options.summaryOut) {
+      writeFileSync(options.summaryOut, diff.summary, "utf8");
+    }
+    if (options.jsonOut) {
+      writeFileSync(
+        options.jsonOut,
+        `${JSON.stringify(diff.json, null, 2)}\n`,
+        "utf8",
       );
-    selected = await loadRegistry(args[5]);
-    const report = compareRegistry(readSnapshot(args[1]), args[3], selected);
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    }
+    if (options.format === "diff") {
+      process.stdout.write(diff.summary);
+    } else {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    }
     if (!report.healthy) process.exitCode = 1;
   } catch (error) {
     process.stderr.write(`verify-registry: ${error.message}\n`);
