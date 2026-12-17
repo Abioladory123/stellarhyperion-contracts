@@ -10,6 +10,10 @@ name: protocol
 # Called by ci.yml, which holds the concurrency group.
 on:
   workflow_call:
+    outputs:
+      typescript_outcome:
+        description: TypeScript SDK and parity test suite outcome
+        value: ${{ jobs.protocol.outputs.typescript_outcome }}
   workflow_dispatch:
 
 permissions:
@@ -26,6 +30,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      typescript_outcome: ${{ steps.typescript_check.outcome }}
 
     steps:
       - name: Restrict build network access
@@ -101,6 +107,7 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: npm run check
+        id: typescript_check
         # fmt:check, then eslint, then tsc --noEmit, then vitest, then the real build, in that
         # order, defined by the package rather than by this workflow. One script means a
         # contributor running `npm run check` locally gets the same verdict as the branch gate,
@@ -109,6 +116,7 @@ jobs:
         run: npm run check
 
       - name: The committed ABI has to match the build
+        id: abi_parity
         # The most load bearing step in this job.
         #
         # src/abi is generated from the Foundry artifacts. If somebody changes a contract and does
@@ -172,18 +180,27 @@ jobs:
         run: git --no-pager diff -- src/abi || true
 
       - name: Release and independently verify the SDK archive
+        id: sdk_archive
         working-directory: packages/protocol
         run: |
           set -euo pipefail
           npm run release -- --out "$RUNNER_TEMP/hyperion-protocol.tgz"
           npm run verify:archive -- "$RUNNER_TEMP/hyperion-protocol.tgz"
-          npm run release:notes -- --manifest "$RUNNER_TEMP/hyperion-protocol.tgz.manifest.json" --out "$RUNNER_TEMP/release-notes-skeleton.md"
 
-      - name: Upload protocol toolchain artifact
+      - name: Report TypeScript runtime outcome
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: protocol-toolchain-${{ github.sha }}
-          path: ${{ runner.temp }}/protocol-toolchain.json
-          if-no-files-found: warn
-          retention-days: 14
+        env:
+          TS_OUTCOME: ${{ steps.typescript_check.outcome }}
+          ABI_PARITY_OUTCOME: ${{ steps.abi_parity.outcome }}
+          ARCHIVE_OUTCOME: ${{ steps.sdk_archive.outcome }}
+          RUN_ARTIFACTS_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts
+        run: |
+          set -euo pipefail
+          {
+            echo "### Contract test suites (TypeScript)"
+            echo
+            echo "| Runtime | Outcome | Checks | Artifacts |"
+            echo "| --- | --- | --- | --- |"
+            echo "| TypeScript | \`${TS_OUTCOME}\` | \`npm run check\`, ABI parity (\`${ABI_PARITY_OUTCOME}\`), archive verify (\`${ARCHIVE_OUTCOME}\`) | [Run artifacts](${RUN_ARTIFACTS_URL}) |"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -8,6 +8,13 @@ name: soroban
 # can run only the Stellar side without opening a pull request.
 on:
   workflow_call:
+    outputs:
+      host_outcome:
+        description: Soroban host test suite outcome
+        value: ${{ jobs.soroban.outputs.host_outcome }}
+      wasm_outcome:
+        description: Soroban WASM test suite outcome
+        value: ${{ jobs.soroban.outputs.wasm_outcome }}
   workflow_dispatch:
 
 permissions:
@@ -32,6 +39,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      host_outcome: ${{ steps.runtime_summary.outputs.host_outcome }}
+      wasm_outcome: ${{ steps.runtime_summary.outputs.wasm_outcome }}
     defaults:
       run:
         working-directory: soroban
@@ -111,12 +121,14 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: cargo test
+        id: soroban_host_tests
         # The adapters test against the real router rather than a stand in for it, so this runs
         # the whole workspace together. A per crate run would pass while the handover between
         # the router and an adapter was broken, which is the part most worth checking.
         run: cargo test --workspace --locked
 
       - name: Patched native host cryptographic vectors
+        id: soroban_host_crypto
         run: |
           cargo test --manifest-path vendor/soroban-env-host/Cargo.toml --locked \
             --features testutils --test secp256r1_sig_ver --test ed25519_edge_cases \
@@ -158,6 +170,7 @@ jobs:
         run: node --test script/stellar/test/*.test.mjs
 
       - name: Build the contracts and hold them to the 64KB ledger limit
+        id: soroban_wasm_build
         # This runs the repository's own script rather than reimplementing it. The 64KB ceiling and
         # the two thirds warning line live in script/stellar/build.sh, so a contributor running it
         # locally and this branch gate are literally the same check. Duplicating the constant here
@@ -167,6 +180,7 @@ jobs:
         run: script/stellar/build.sh
 
       - name: Measure actual WASM replay upkeep resources and TTL
+        id: soroban_wasm_tests
         env:
           HYPERION_MEASURE_ROUTER_WASM: ${{ github.workspace }}/soroban/target/wasm32v1-none/release/hyperion_router.wasm
         run: cargo test --locked -p hyperion-router discovery::measure_bounded_replay_upkeep_resources_and_exact_ttl -- --nocapture
@@ -217,6 +231,7 @@ jobs:
           fi
 
       - name: Keep the wasm for the run
+        id: upload_wasm
         # Useful for two things: diffing a size regression against the previous run, and handing
         # a reviewer the exact bytes a pull request produces without asking them to build it.
         if: success()
@@ -226,3 +241,42 @@ jobs:
           path: soroban/target/wasm32v1-none/release/hyperion_*.wasm
           if-no-files-found: error
           retention-days: 14
+
+      - name: Report Soroban runtime outcomes
+        id: runtime_summary
+        if: always()
+        working-directory: .
+        env:
+          HOST_TESTS_OUTCOME: ${{ steps.soroban_host_tests.outcome }}
+          HOST_CRYPTO_OUTCOME: ${{ steps.soroban_host_crypto.outcome }}
+          WASM_BUILD_OUTCOME: ${{ steps.soroban_wasm_build.outcome }}
+          WASM_TESTS_OUTCOME: ${{ steps.soroban_wasm_tests.outcome }}
+          WASM_ARTIFACT_URL: ${{ steps.upload_wasm.outputs.artifact-url }}
+          RUN_ARTIFACTS_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts
+        run: |
+          set -euo pipefail
+          if [ "${HOST_TESTS_OUTCOME}" = "success" ] && [ "${HOST_CRYPTO_OUTCOME}" = "success" ]; then
+            host_outcome="success"
+          elif [ "${HOST_TESTS_OUTCOME}" = "cancelled" ] || [ "${HOST_CRYPTO_OUTCOME}" = "cancelled" ]; then
+            host_outcome="cancelled"
+          elif [ "${HOST_TESTS_OUTCOME}" = "skipped" ] && [ "${HOST_CRYPTO_OUTCOME}" = "skipped" ]; then
+            host_outcome="skipped"
+          else
+            host_outcome="failure"
+          fi
+          wasm_outcome="${WASM_TESTS_OUTCOME:-skipped}"
+          {
+            echo "host_outcome=${host_outcome}"
+            echo "wasm_outcome=${wasm_outcome}"
+          } >> "$GITHUB_OUTPUT"
+
+          artifact_link="${WASM_ARTIFACT_URL:-$RUN_ARTIFACTS_URL}"
+          {
+            echo "### Contract test suites (Soroban)"
+            echo
+            echo "| Runtime | Outcome | Suite | Artifact |"
+            echo "| --- | --- | --- | --- |"
+            echo "| Soroban host | \`${host_outcome}\` | \`cargo test --workspace --locked\` + host crypto vectors | [Run artifacts](${RUN_ARTIFACTS_URL}) |"
+            echo "| Soroban WASM | \`${wasm_outcome}\` | \`measure_bounded_replay_upkeep_resources_and_exact_ttl\` (build: \`${WASM_BUILD_OUTCOME}\`) | [soroban-wasm-${{ github.sha }}](${artifact_link}) |"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
