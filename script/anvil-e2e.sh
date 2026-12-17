@@ -151,6 +151,11 @@ note "verifying the chain against the record"
 ( cd "$EVM_DIR" && forge script script/Verify.s.sol --rpc-url "$RPC" --unlocked --sender "$SENDER" 2>&1 ) \
   | grep -E '^  (Everything|BAD|WARN|Mismatches)' || die "Verify"
 
+note "printing local EVM route compatibility report"
+( cd "$EVM_DIR" && forge script script/RouteCompatibilityReport.s.sol --rpc-url "$RPC" --unlocked --sender "$SENDER" 2>&1 ) \
+  | grep -E '^  (chain id|router|observed|supported|route |evmDevelopmentReady|appActivated|note)' \
+  || die "RouteCompatibilityReport"
+
 note "checking deployed capabilities against the snapshot"
 RECORD="$EVM_DIR/deployments/evm-$CHAIN_ID-phase1.json"
 ROUTER=$(json "$RECORD" router)
