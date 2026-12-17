@@ -609,14 +609,28 @@ node script/stellar/verify-registry.mjs \
   --live path/to/live-snapshot.json \
   --network stellar-testnet \
   --revision git:<full-40-character-selected-commit>
+
+# Read-only live/local RPC probe without any signer:
+node script/stellar/verify-registry.mjs \
+  --rpc http://127.0.0.1:8000 \
+  --network stellar-testnet \
+  --revision git:<full-40-character-selected-commit>
+
+# Deterministic offline dependency map (no network, no signer):
+node script/stellar/verify-registry.mjs \
+  --graph \
+  --network stellar-testnet \
+  --revision git:<full-40-character-selected-commit>
 ```
 
 The command checks network identity, token identity, provider addresses and provider names. Each
 field is labelled `verified` when its registry entry has primary-source provenance, `inferred` when
-the entry is explicitly unconfirmed, and `unknown` when the live provider could not be read. A
-mismatched address is `drift` and makes the command fail; an unavailable read is never reported as
-healthy. The revision is required so a report cannot silently compare a deployment against
-whichever SDK happens to be installed on the operator's machine.
+the entry is explicitly unconfirmed, and `unknown` when the live provider could not be read.
+`statusCode` further distinguishes an absent configured/observed value (`MISSING`) from an
+unavailable RPC response (`UNREACHABLE`). A mismatched address is `drift` and makes the command
+fail; an unavailable or missing read is never reported as healthy. The revision is required so a
+report cannot silently compare a deployment against whichever SDK happens to be installed on the
+operator's machine.
 
 The selected commit must already be available in the local repository. The verifier extracts
 that commit's protocol source into a temporary directory, compiles those exact sources, and
