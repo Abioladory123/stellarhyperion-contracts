@@ -1,0 +1,38 @@
+{
+  "txHash": "0xfixture-multi-event-tx",
+  "events": [
+    {
+      "label": "router-out",
+      "contractId": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARQG5",
+      "topics": [
+        "AAAADwAAAAhoeXBlcmlvbg==",
+        "AAAADwAAAANvdXQA"
+      ]
+    },
+    {
+      "label": "adapter-axl-out",
+      "contractId": "CDFYEPIXO676W6E6Z4GOOR33JMRUC6DGUBGO4OWYKTO7HOGRJ6ARNOSJ",
+      "topics": [
+        "hyperion",
+        "axl_out",
+        "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        "sepolia"
+      ]
+    },
+    {
+      "label": "its-transfer",
+      "contractId": "CAXELARITSCONTRACT",
+      "eventName": "InterchainTransfer"
+    },
+    {
+      "label": "gas-payment",
+      "contractId": "CAXELARGASSERVICE",
+      "eventName": "pay_gas"
+    },
+    {
+      "label": "unrelated-dex-swap",
+      "contractId": "CDEXPOOLCONTRACT",
+      "topics": ["swap", "USDC_XLM"]
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import {
   reconcileAxelarPayment,
   reconcileAxelarEvidence,
+  annotateAxelarEvents,
   decodeOutboundNote,
   decodeInboundNote,
 } from "../reconcile-axelar.mjs";
@@ -256,4 +257,43 @@ test("CLI executes properly with --fixture and --strict flags", () => {
   const parsedUnverified = JSON.parse(runUnverified.stdout);
   assert.equal(parsedUnverified.verified, false);
   assert.equal(parsedUnverified.status, "unverified");
+});
+
+test("annotates multi-event transactions with known log roles and marks unrelated events without proving payout", () => {
+  const fixturePath = join(FIXTURES_DIR, "multi-event-tx.json");
+  const fixture = JSON.parse(readFileSync(fixturePath, "utf8"));
+  const report = annotateAxelarEvents(fixture);
+
+  assert.equal(report.mode, "offline-event-annotation");
+  assert.equal(report.evidenceOnly, true);
+  assert.equal(report.executionProofVerified, false);
+  assert.equal(report.sufficientEvidenceOfPayout, false);
+  assert.equal(report.payoutVerificationStatus, "not-verified-by-annotation");
+
+  assert.equal(report.summary.totalEvents, 5);
+  assert.equal(report.summary.knownRoleCount, 4);
+  assert.equal(report.summary.unrelatedCount, 1);
+
+  assert.equal(report.annotations[0].role, "router_outbound");
+  assert.equal(report.annotations[0].known, true);
+  assert.equal(report.annotations[1].role, "axelar_adapter_dispatched");
+  assert.equal(report.annotations[1].known, true);
+  assert.equal(report.annotations[2].role, "axelar_its_transfer");
+  assert.equal(report.annotations[3].role, "axelar_gas_payment");
+  assert.equal(report.annotations[4].role, "unrelated");
+  assert.equal(report.annotations[4].known, false);
+  assert.equal(report.annotations[4].relatedToAxelarFlow, false);
+
+  for (const entry of report.annotations) {
+    assert.equal(entry.sufficientEvidenceOfPayout, false);
+  }
+
+  const cliPath = resolve("script/stellar/reconcile-axelar.mjs");
+  const cliRun = spawnSync("node", [cliPath, "--annotate", fixturePath], {
+    encoding: "utf8",
+  });
+  assert.equal(cliRun.status, 0);
+  const parsed = JSON.parse(cliRun.stdout);
+  assert.equal(parsed.sufficientEvidenceOfPayout, false);
+  assert.equal(parsed.summary.unrelatedCount, 1);
 });

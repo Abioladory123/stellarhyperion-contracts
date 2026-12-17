@@ -458,7 +458,243 @@ export function reconcileAxelarEvidence(evidence) {
       details: {},
     };
   }
-  return reconcileAxelarPayment(source, candidate);
+  const report = reconcileAxelarPayment(source, candidate);
+  return report;
+}
+
+function decodeScValSymbolOrString(raw) {
+  if (typeof raw !== "string") return null;
+  if (!/^[A-Za-z0-9+/=]+$/.test(raw) || raw.length < 8 || raw.length % 4 !== 0) {
+    return null;
+  }
+  try {
+    const buf = Buffer.from(raw, "base64");
+    if (buf.length < 8) return null;
+    const tag = buf.readUInt32BE(0);
+    // ScValType: ScvString = 14, ScvSymbol = 15
+    if (tag !== 14 && tag !== 15) return null;
+    const len = buf.readUInt32BE(4);
+    if (8 + len > buf.length) return null;
+    return buf.subarray(8, 8 + len).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
+function extractEventTopics(event) {
+  const rawTopics = Array.isArray(event.topics)
+    ? event.topics
+    : Array.isArray(event.topic)
+      ? event.topic
+      : [];
+  return rawTopics.map((entry) => {
+    if (typeof entry === "string") {
+      return decodeScValSymbolOrString(entry) ?? entry;
+    }
+    return entry;
+  });
+}
+
+const HYPERION_TOPIC_ROLES = {
+  out: { role: "router_outbound", component: "hyperion-router" },
+  in: { role: "router_inbound", component: "hyperion-router" },
+  park: { role: "router_claim_parked", component: "hyperion-router" },
+  replay: { role: "router_replay_guard", component: "hyperion-router" },
+  claim_failure_v1: {
+    role: "router_claim_failure",
+    component: "hyperion-router",
+  },
+  settled: { role: "router_claim_settled", component: "hyperion-router" },
+  axl_out: {
+    role: "axelar_adapter_dispatched",
+    component: "hyperion-adapter-axelar",
+  },
+  axl_in: {
+    role: "axelar_adapter_received",
+    component: "hyperion-adapter-axelar",
+  },
+  axl_dust: {
+    role: "axelar_adapter_swept",
+    component: "hyperion-adapter-axelar",
+  },
+  axl_cfg: {
+    role: "axelar_adapter_config",
+    component: "hyperion-adapter-axelar",
+  },
+};
+
+const RAIL_EVENT_ROLES = {
+  interchaintransfer: {
+    role: "axelar_its_transfer",
+    component: "axelar-its",
+  },
+  interchain_transfer: {
+    role: "axelar_its_transfer",
+    component: "axelar-its",
+  },
+  interchaintransferreceived: {
+    role: "axelar_its_transfer",
+    component: "axelar-its",
+  },
+  interchain_transfer_received: {
+    role: "axelar_its_transfer",
+    component: "axelar-its",
+  },
+  contractcall: {
+    role: "axelar_gateway_call",
+    component: "axelar-gateway",
+  },
+  contract_call: {
+    role: "axelar_gateway_call",
+    component: "axelar-gateway",
+  },
+  contractcallwithtoken: {
+    role: "axelar_gateway_call",
+    component: "axelar-gateway",
+  },
+  contract_call_with_token: {
+    role: "axelar_gateway_call",
+    component: "axelar-gateway",
+  },
+  contractcallexecuted: {
+    role: "axelar_gateway_call",
+    component: "axelar-gateway",
+  },
+  execute: {
+    role: "axelar_gateway_call",
+    component: "axelar-gateway",
+  },
+  gas_paid: {
+    role: "axelar_gas_payment",
+    component: "axelar-gas-service",
+  },
+  pay_gas: {
+    role: "axelar_gas_payment",
+    component: "axelar-gas-service",
+  },
+  nativegaspaidforcontractcall: {
+    role: "axelar_gas_payment",
+    component: "axelar-gas-service",
+  },
+  nativegaspaidforcontractcallwithtoken: {
+    role: "axelar_gas_payment",
+    component: "axelar-gas-service",
+  },
+  transfer: { role: "token_movement", component: "token" },
+  mint: { role: "token_movement", component: "token" },
+  burn: { role: "token_movement", component: "token" },
+};
+
+/**
+ * Annotate multi-event transaction fixtures with known Hyperion/Axelar log roles
+ * and explicitly mark unrelated events.
+ *
+ * Annotations are for offline triage only and never constitute sufficient evidence
+ * of payout, custody, finality, or settlement.
+ *
+ * @param {object|Array} input Array of events or { events: [...] }
+ * @returns {object} Annotation report
+ */
+export function annotateAxelarEvents(input) {
+  const events = Array.isArray(input)
+    ? input
+    : input && typeof input === "object" && Array.isArray(input.events)
+      ? input.events
+      : null;
+  if (!events) {
+    throw new Error("Annotation input must be an event array or { events: [...] }");
+  }
+
+  const roleCounts = {};
+  const annotations = events.map((event, index) => {
+    if (!event || typeof event !== "object" || Array.isArray(event)) {
+      roleCounts.unrelated = (roleCounts.unrelated ?? 0) + 1;
+      return {
+        index,
+        role: "unrelated",
+        component: "unknown",
+        known: false,
+        relatedToAxelarFlow: false,
+        sufficientEvidenceOfPayout: false,
+        decodedTopics: [],
+        reason: "Malformed or non-object event entry",
+      };
+    }
+
+    const decodedTopics = extractEventTopics(event);
+    const topic0 =
+      typeof decodedTopics[0] === "string" ? decodedTopics[0] : null;
+    const topic1 =
+      typeof decodedTopics[1] === "string" ? decodedTopics[1] : null;
+    const eventName =
+      typeof event.eventName === "string"
+        ? event.eventName
+        : typeof event.name === "string"
+          ? event.name
+          : null;
+
+    let match = null;
+    if (topic0 === "hyperion" && topic1 && HYPERION_TOPIC_ROLES[topic1]) {
+      match = HYPERION_TOPIC_ROLES[topic1];
+    } else {
+      const candidateKey = (eventName ?? topic0 ?? "").toLowerCase();
+      if (candidateKey && RAIL_EVENT_ROLES[candidateKey]) {
+        match = RAIL_EVENT_ROLES[candidateKey];
+      }
+    }
+
+    if (match) {
+      roleCounts[match.role] = (roleCounts[match.role] ?? 0) + 1;
+      return {
+        index,
+        label: event.label ?? null,
+        contractId: event.contractId ?? event.address ?? null,
+        role: match.role,
+        component: match.component,
+        known: true,
+        relatedToAxelarFlow: true,
+        sufficientEvidenceOfPayout: false,
+        decodedTopics,
+        reason: `Matched known ${match.component} log role (${match.role})`,
+      };
+    }
+
+    roleCounts.unrelated = (roleCounts.unrelated ?? 0) + 1;
+    return {
+      index,
+      label: event.label ?? null,
+      contractId: event.contractId ?? event.address ?? null,
+      role: "unrelated",
+      component: "unknown",
+      known: false,
+      relatedToAxelarFlow: false,
+      sufficientEvidenceOfPayout: false,
+      decodedTopics,
+      reason:
+        "Unrelated event: does not match a known Hyperion router, Axelar adapter, ITS/gateway/gas, or token movement role",
+    };
+  });
+
+  const unrelatedCount = roleCounts.unrelated ?? 0;
+  const knownRoleCount = annotations.length - unrelatedCount;
+
+  return {
+    schemaVersion: 1,
+    mode: "offline-event-annotation",
+    evidenceOnly: true,
+    executionProofVerified: false,
+    sufficientEvidenceOfPayout: false,
+    payoutVerificationStatus: "not-verified-by-annotation",
+    warning:
+      "Log-role annotations classify multi-event fixture logs for offline triage only and are never sufficient evidence of payout, token custody, finality, or settlement.",
+    summary: {
+      totalEvents: annotations.length,
+      knownRoleCount,
+      unrelatedCount,
+      roles: roleCounts,
+    },
+    annotations,
+  };
 }
 
 function printUsage() {
@@ -471,6 +707,7 @@ Options:
   --source <path>        Path to source intent JSON file
   --candidate <path>     Path to candidate payment JSON file
   --fixture <dir>        Path to fixture directory containing evidence.json (or source.json and candidate.json)
+  --annotate <path>      Annotate multi-event transaction fixture JSON with known log roles (never sufficient evidence of payout)
   --strict               Exit with code 1 if reconciliation is unverified
   --pretty               Output formatted JSON (default: true)
   -h, --help             Show this help message
@@ -502,6 +739,7 @@ function parseCliArgs(argv) {
     sourcePath: null,
     candidatePath: null,
     fixtureDir: null,
+    annotatePath: null,
     strict: false,
     pretty: true,
   };
@@ -519,6 +757,8 @@ function parseCliArgs(argv) {
       args.candidatePath = argv[++i];
     } else if (arg === "--fixture" && i + 1 < argv.length) {
       args.fixtureDir = argv[++i];
+    } else if (arg === "--annotate" && i + 1 < argv.length) {
+      args.annotatePath = argv[++i];
     } else if (arg === "--strict") {
       args.strict = true;
     } else if (arg === "--pretty") {
@@ -532,6 +772,16 @@ function parseCliArgs(argv) {
 
 export function runCli(argv = process.argv) {
   const args = parseCliArgs(argv);
+
+  if (args.annotatePath) {
+    const raw = JSON.parse(readFileSync(resolve(args.annotatePath), "utf8"));
+    const report = annotateAxelarEvents(raw);
+    const jsonOutput = args.pretty
+      ? JSON.stringify(report, null, 2)
+      : JSON.stringify(report);
+    console.log(jsonOutput);
+    return report;
+  }
 
   let evidence = null;
 
