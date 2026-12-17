@@ -6,6 +6,7 @@ mod capability;
 mod allbridge;
 mod inbound;
 mod outbound;
+mod rehearsal;
 mod setup;
 
 mod capabilities;

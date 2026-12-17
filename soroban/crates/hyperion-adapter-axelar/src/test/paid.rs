@@ -326,3 +326,72 @@ fn paid_dispatch_auth_spec_returns_exact_offline_parameters_for_burning_and_lock
         Err(Ok(HyperionError::InvalidAmount))
     );
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum GasRefundObservation {
+    Confirmed(i128),
+    Absent,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct LocalQuoteRefundReport {
+    attached_gas: i128,
+    refund: GasRefundObservation,
+}
+
+impl LocalQuoteRefundReport {
+    fn format_report(&self) -> std::string::String {
+        let refund_text = match self.refund {
+            GasRefundObservation::Confirmed(amount) => format!("confirmed:{amount}"),
+            GasRefundObservation::Absent => "absent".to_owned(),
+        };
+        format!(
+            "attached_gas={} gas_refund={}",
+            self.attached_gas, refund_text
+        )
+    }
+}
+
+#[test]
+fn local_quote_zero_gas_refund_and_absent_observation_are_separate_states() {
+    let w = World::new();
+    w.its().set_native(&w.lock_asset);
+
+    let attached_gas = 1000i128;
+    let spec = w
+        .bare()
+        .paid_dispatch_auth_spec(&w.token_id, &HUNDRED, &w.ethereum(), &attached_gas);
+    assert_eq!(spec.gas_amount, attached_gas);
+
+    // Local paid dispatch consumes the full attached gas quote, yielding zero confirmed refund.
+    let user_before = w.lock_token().balance(&w.user);
+    let its_before = w.lock_token().balance(&w.its_id);
+    let nonce = w
+        .router()
+        .bridge_out_with_gas(&w.user, &request(&w), &attached_gas);
+    assert_eq!(nonce, 1);
+
+    let debited = user_before - w.lock_token().balance(&w.user);
+    let delivered_to_its = w.lock_token().balance(&w.its_id) - its_before;
+    assert_eq!(debited, attached_gas);
+    assert_eq!(delivered_to_its, attached_gas);
+
+    let confirmed_zero = LocalQuoteRefundReport {
+        attached_gas,
+        refund: GasRefundObservation::Confirmed(debited - delivered_to_its),
+    };
+    let absent = LocalQuoteRefundReport {
+        attached_gas,
+        refund: GasRefundObservation::Absent,
+    };
+
+    assert_ne!(confirmed_zero.refund, absent.refund);
+    assert_ne!(confirmed_zero, absent);
+
+    let confirmed_text = confirmed_zero.format_report();
+    let absent_text = absent.format_report();
+    assert_eq!(confirmed_text, "attached_gas=1000 gas_refund=confirmed:0");
+    assert_eq!(absent_text, "attached_gas=1000 gas_refund=absent");
+    assert!(!absent_text.contains("confirmed:0"));
+    assert!(!absent_text.contains("gas_refund=0"));
+}

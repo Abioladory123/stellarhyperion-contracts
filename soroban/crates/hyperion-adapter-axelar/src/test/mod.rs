@@ -4,6 +4,7 @@ mod doubles;
 #[path = "../../../../test-support/capability.rs"]
 mod capability;
 
+mod deployment_verification;
 mod inbound;
 mod its;
 mod outbound;
