@@ -1046,6 +1046,17 @@ contract HyperionRouter is IHyperionRouter, AccessControl, Pausable, ReentrancyG
         return _flow[key].available(_effectiveFlowLimit(token, route), uint64(block.timestamp), flowWindow);
     }
 
+    /// @inheritdoc IHyperionRouter
+    function flowWindowTiming()
+        external
+        view
+        override
+        returns (uint64 windowDuration, uint64 currentWindowStart, uint64 nextWindowStart)
+    {
+        windowDuration = flowWindow;
+        (currentWindowStart, nextWindowStart) = FlowGuard.windowBounds(uint64(block.timestamp), windowDuration);
+    }
+
     /// @notice How many claims have been parked since deployment.
     function claimCount() external view returns (uint64) {
         return _claimCount;

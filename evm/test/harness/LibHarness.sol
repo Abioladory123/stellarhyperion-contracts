@@ -78,6 +78,14 @@ contract FlowGuardHarness {
         return FlowGuard.epochOf(timestamp, window);
     }
 
+    function windowBounds(uint64 timestamp, uint64 window)
+        external
+        pure
+        returns (uint64 currentWindowStart, uint64 nextWindowStart)
+    {
+        return FlowGuard.windowBounds(timestamp, window);
+    }
+
     function rollForward(uint64 timestamp, uint64 window) external view returns (FlowWindow memory) {
         return _window.rollForward(timestamp, window);
     }

@@ -47,6 +47,7 @@ method explainOutbound
 method feeBps
 method flowAvailable
 method flowWindow
+method flowWindowTiming
 method getRoleAdmin
 method grantRole
 method hasRole

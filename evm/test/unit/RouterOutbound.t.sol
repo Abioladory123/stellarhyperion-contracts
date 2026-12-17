@@ -449,6 +449,66 @@ contract RouterOutboundTest is Fixture {
         assertEq(router.flowAvailable(address(usdc), RouteKind.Cctp), 1000e6);
     }
 
+    function test_flow_window_timing_reports_exact_transition_without_changing_policy() public {
+        _setRouteFlowLimit(address(usdc), RouteKind.Cctp, 999e6);
+
+        uint64 baseEpoch = uint64(block.timestamp / FLOW_WINDOW) + 1;
+        uint64 boundary = baseEpoch * FLOW_WINDOW;
+
+        vm.warp(boundary - 1);
+        (uint64 durationBefore, uint64 currentBefore, uint64 nextBefore) = router.flowWindowTiming();
+        assertEq(durationBefore, FLOW_WINDOW);
+        assertEq(currentBefore, boundary - FLOW_WINDOW);
+        assertEq(nextBefore, boundary);
+
+        // Policy stays unchanged: filling the limit right before the boundary still leaves zero
+        // headroom immediately after the window boundary is crossed.
+        vm.prank(alice);
+        router.bridgeOut(_usdcRequest(1000e6));
+        assertEq(router.flowAvailable(address(usdc), RouteKind.Cctp), 0);
+
+        vm.warp(boundary);
+        (uint64 durationAt, uint64 currentAt, uint64 nextAt) = router.flowWindowTiming();
+        assertEq(durationAt, FLOW_WINDOW);
+        assertEq(currentAt, boundary);
+        assertEq(nextAt, boundary + FLOW_WINDOW);
+        assertEq(router.flowAvailable(address(usdc), RouteKind.Cctp), 0);
+    }
+
+    function test_flow_window_rollover_after_idle_periods_records_only_new_window_and_preserves_lanes() public {
+        uint256 cctpBefore = router.flowAvailable(address(usdc), RouteKind.Cctp);
+        uint256 itsBefore = router.flowAvailable(address(usdc), RouteKind.AxelarIts);
+        assertEq(cctpBefore, FLOW_LIMIT);
+        assertEq(itsBefore, FLOW_LIMIT);
+
+        vm.prank(alice);
+        router.bridgeOut(_usdcRequest(1000e6));
+        vm.prank(alice);
+        router.bridgeOut(_itsRequest(2000e6));
+
+        assertEq(router.flowAvailable(address(usdc), RouteKind.Cctp), FLOW_LIMIT - 999e6);
+        assertEq(router.flowAvailable(address(usdc), RouteKind.AxelarIts), FLOW_LIMIT - 1998e6);
+
+        // Move local time across more than one empty window.
+        uint64 idleTarget = uint64(block.timestamp) + FLOW_WINDOW * 3;
+        vm.warp(idleTarget);
+
+        assertEq(router.flowAvailable(address(usdc), RouteKind.Cctp), FLOW_LIMIT);
+        assertEq(router.flowAvailable(address(usdc), RouteKind.AxelarIts), FLOW_LIMIT);
+
+        // Record an outbound fixture call in the new window and verify only the new window reflects usage.
+        vm.prank(alice);
+        router.bridgeOut(_usdcRequest(1000e6));
+
+        assertEq(router.flowAvailable(address(usdc), RouteKind.Cctp), FLOW_LIMIT - 999e6);
+        assertEq(router.flowAvailable(address(usdc), RouteKind.AxelarIts), FLOW_LIMIT);
+
+        (uint64 duration, uint64 currentStart, uint64 nextStart) = router.flowWindowTiming();
+        assertEq(duration, FLOW_WINDOW);
+        assertEq(currentStart, (idleTarget / FLOW_WINDOW) * FLOW_WINDOW);
+        assertEq(nextStart, currentStart + FLOW_WINDOW);
+    }
+
     // -------------------------------------------------------------------------------------
     // Native currency
     // -------------------------------------------------------------------------------------

@@ -137,3 +137,57 @@ test("signature covers evidence and independent validation has a distinct review
     "invalid",
   );
 });
+
+test("identical destination display labels remain separate across synthetic fixture networks", () => {
+  const first = signedManifest();
+  first.manifest.candidate.destination = "ethereum";
+  first.manifest.candidate.allbridgeChainId = 2;
+  first.manifest.signedAcceptance.signatureBase64 = sign(
+    null,
+    Buffer.from(acceptancePayload(first.manifest), "utf8"),
+    first.privateKey,
+  ).toString("base64");
+
+  const second = JSON.parse(readFileSync(FIXTURE, "utf8"));
+  second.candidate.destination = "ethereum";
+  second.candidate.allbridgeChainId = 3;
+
+  const reports = [
+    evaluateActivation(first.manifest, {
+      trustedKeyPem: first.trustedKeyPem,
+      acceptorId: "release-approver",
+      now: NOW,
+    }),
+    evaluateActivation(second, {
+      trustedKeyPem: "not used without acceptance",
+      acceptorId: "release-approver",
+      now: NOW,
+    }),
+  ];
+
+  const byDomainId = new Map(
+    reports.map((report) => [report.candidate.allbridgeChainId, report]),
+  );
+  assert.equal(byDomainId.size, 2);
+
+  const domain2 = byDomainId.get(2);
+  const domain3 = byDomainId.get(3);
+  assert.equal(domain2.candidate.destination, "ethereum");
+  assert.equal(domain3.candidate.destination, "ethereum");
+  assert.equal(domain2.candidate.allbridgeChainId, 2);
+  assert.equal(domain3.candidate.allbridgeChainId, 3);
+
+  assert.equal(domain2.ready, true);
+  assert.equal(domain2.decision, "evidence-ready-for-independent-approval");
+  assert.equal(
+    domain2.checks.find((check) => check.name === "authorization").status,
+    "verified",
+  );
+
+  assert.equal(domain3.ready, false);
+  assert.equal(domain3.decision, "blocked");
+  assert.equal(
+    domain3.checks.find((check) => check.name === "authorization").status,
+    "development-only",
+  );
+});

@@ -953,6 +953,29 @@ export const hyperionRouterInterfaceAbi = [
   },
   {
     "type": "function",
+    "name": "flowWindowTiming",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "windowDuration",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "currentWindowStart",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "nextWindowStart",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "GRACE_PERIOD",
     "inputs": [],
     "outputs": [

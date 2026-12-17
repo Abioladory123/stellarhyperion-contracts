@@ -37,6 +37,17 @@ library FlowGuard {
         return timestamp / window;
     }
 
+    /// @notice Current and next limit-window start timestamps for `timestamp` and `window`.
+    function windowBounds(uint64 timestamp, uint64 window)
+        internal
+        pure
+        returns (uint64 currentWindowStart, uint64 nextWindowStart)
+    {
+        uint64 epoch = epochOf(timestamp, window);
+        currentWindowStart = epoch * window;
+        nextWindowStart = currentWindowStart + window;
+    }
+
     /// @notice Advance a record to `timestamp` without spending anything.
     /// @dev One window forward keeps the old total as the decaying tail. Two or more means nothing
     /// recent happened at all, so both counters go to zero: there is nothing to decay out.
