@@ -1,8 +1,11 @@
-//! Timelock follow-up regression fixtures (#373).
+//! Timelock follow-up regression fixtures (#373, #375).
 use super::setup::World;
-use crate::{AdminAction, CancelReason, MIN_TIMELOCK_DELAY};
+use crate::{
+    timelock::{self, ActionState},
+    AdminAction, CancelReason, GRACE_PERIOD, MIN_TIMELOCK_DELAY,
+};
 use hyperion_core::HyperionError;
-use soroban_sdk::String;
+use soroban_sdk::{testutils::Ledger, String};
 
 #[test]
 fn simultaneous_actions_have_independent_states_and_identifiers() {
@@ -45,4 +48,31 @@ fn simultaneous_actions_have_independent_states_and_identifiers() {
     assert_ne!(cfg.fee_bps, 25);
     assert_eq!(w.router().get_action_payload(&fee_id).action, fee);
     assert_eq!(w.router().get_action_payload(&window_id).action, window);
+}
+
+#[test]
+fn action_state_reports_unknown_instead_of_inventing_a_state() {
+    let w = World::bare();
+    let state = |id: u64| {
+        w.env
+            .as_contract(&w.router_id, || timelock::action_state(&w.env, id))
+    };
+    let id = w
+        .router()
+        .queue_action(&w.admin, &AdminAction::SetFeeBps(25));
+    let queued = w.router().get_queued(&id);
+
+    assert_eq!(state(id), ActionState::Pending);
+    w.env.ledger().set_timestamp(queued.eta);
+    assert_eq!(state(id), ActionState::Ready);
+    w.env.ledger().set_timestamp(queued.expires_at + 1);
+    assert_eq!(state(id), ActionState::Expired);
+    assert_eq!(queued.expires_at - queued.eta, GRACE_PERIOD);
+
+    // A resolved action keeps its payload but not whether it ran or was cancelled.
+    w.router().cancel_action(&w.guardian, &id);
+    assert_eq!(state(id), ActionState::ResolvedOutcomeUnknown);
+
+    // No record at all is unknown, never a current-schema state.
+    assert_eq!(state(999), ActionState::Unknown);
 }
