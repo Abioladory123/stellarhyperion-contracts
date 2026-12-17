@@ -309,16 +309,48 @@ fn expired_replay_snapshot_never_reports_fresh_and_restoration_preserves_every_i
     assert!(!client.was_processed(&RouteKind::AxelarIts, &msg));
 }
 
+fn wasm_fingerprint(bytes: &[u8]) -> std::string::String {
+    let env = soroban_sdk::Env::default();
+    let digest: soroban_sdk::BytesN<32> = env
+        .crypto()
+        .sha256(&soroban_sdk::Bytes::from_slice(&env, bytes))
+        .into();
+    let mut out = std::string::String::from("sha256:");
+    for byte in digest.to_array() {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
 #[test]
 fn measure_bounded_replay_upkeep_resources_and_exact_ttl() {
     use soroban_sdk::{xdr::WriteXdr, BytesN};
+    let wasm = std::env::var("HYPERION_MEASURE_ROUTER_WASM").ok();
+    let wasm_bytes = wasm
+        .as_deref()
+        .map(|path| std::fs::read(path).expect("measurement WASM must exist"));
+    let fingerprint = wasm_bytes
+        .as_deref()
+        .map(wasm_fingerprint)
+        .unwrap_or_else(|| std::string::String::from("native-host"));
+    let scenario = if wasm_bytes.is_some() {
+        "bounded-replay-upkeep-wasm"
+    } else {
+        "bounded-replay-upkeep-native"
+    };
+    std::println!(
+        "REPLAY_BENCHMARK_RUNNER host=soroban-env-host-29.0.1 host_revision={} profile={} scenario={} artifact_fingerprint={} timing_informational=true",
+        super::benchmarks::host_revision(),
+        super::benchmarks::compiler_profile(),
+        scenario,
+        fingerprint
+    );
     for count in [1u32, 32] {
-        let wasm = std::env::var("HYPERION_MEASURE_ROUTER_WASM").ok();
-        let w = if let Some(path) = &wasm {
+        let w = if let Some(bytes) = &wasm_bytes {
             // Registering WASM resets instance storage. Produce the configuration through
             // that executable before measuring, so code and configured-instance bytes count.
             let w = World::uninitialised();
-            let bytes = std::fs::read(path).expect("measurement WASM must exist");
             w.env.register_at(&w.router_id, bytes.as_slice(), ());
             w.router().initialize(
                 &w.admin,
@@ -352,16 +384,19 @@ fn measure_bounded_replay_upkeep_resources_and_exact_ttl() {
             });
             keys.push_back((RouteKind::Cctp, message));
         }
+        let started = std::time::Instant::now();
         w.router().keep_alive_replays(&keys);
+        let elapsed_us = started.elapsed().as_micros();
         let cpu = w.env.cost_estimate().budget().cpu_instruction_cost();
         let memory = w.env.cost_estimate().budget().memory_bytes_cost();
         let resources = w.env.cost_estimate().resources();
         std::println!(
-            "REPLAY_COST mode={} count={} cpu={} memory={} resources={:?}",
+            "REPLAY_COST mode={} count={} cpu={} memory={} elapsed_us={} timing_informational=true resources={:?}",
             if wasm.is_some() { "wasm" } else { "native" },
             count,
             cpu,
             memory,
+            elapsed_us,
             resources
         );
         for (route, message) in keys.iter() {

@@ -15,6 +15,10 @@ divergence.
 
 `HOSTILE_FIXTURES.md` documents the test-only hostile Soroban token and rail-receiver fixtures, what each mode does at the router's real boundaries, and the rollback invariants the suite asserts.
 
+`CROSS_LANGUAGE_FIXTURES.md` explains where shared fixtures belong under `testdata/`, how to regenerate expected bytes safely, and which tests prove cross-language agreement.
+
+`PROTOCOL_ARCHIVE_CHECKLIST.md` lists the `@hyperion/protocol` checks to rerun after an update, how to compare release provenance, and how consumers handle unsupported capabilities without advertising them.
+
 ## Compatibility and migration notes
 
 - Hyperion note version 1 remains the only supported wire layout. Decoders dispatch by version

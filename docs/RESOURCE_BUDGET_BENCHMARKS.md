@@ -23,7 +23,13 @@ authorization entries and resource footprint. Funding the inbound receiver is se
 is excluded from the inbound row.
 
 The current native baseline uses `soroban-env-host` 29.0.1, ledger protocol 29 and the committed
-lockfile. The command prints this runner information with every report:
+lockfile. The command prints `HYPERION_BUDGET_RUNNER` metadata with every report:
+
+- `profile`: compiler profile (`debug` or `release`)
+- `host_revision`: upstream `soroban-env-host` revision from `soroban/vendor/provenance.json`
+- `scenario`: benchmark scenario identifier (`native-router-quote-dispatch-inbound-settlement`)
+- `artifact_fingerprint`: `native-host` for native tests, or `sha256:<digest>` when measuring a WASM artifact
+- `elapsed_us` and `timing_informational=true`: wall-clock timing is informational only and is kept separate from `script/stellar/build.sh` WASM artifact size admission work
 
 | Operation         | Argument XDR bytes | Existing claims | CPU charge | Memory charge |
 | ----------------- | -----------------: | --------------: | ---------: | ------------: |

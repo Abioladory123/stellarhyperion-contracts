@@ -120,13 +120,18 @@ jobs:
         # gate becomes decorative.
         env:
           SOROBAN: ${{ needs.soroban.result }}
+          SOROBAN_HOST_OUTCOME: ${{ needs.soroban.outputs.host_outcome }}
+          SOROBAN_WASM_OUTCOME: ${{ needs.soroban.outputs.wasm_outcome }}
           EVM: ${{ needs.evm.result }}
+          FOUNDRY_OUTCOME: ${{ needs.evm.outputs.foundry_outcome }}
           PROTOCOL: ${{ needs.protocol.result }}
+          TYPESCRIPT_OUTCOME: ${{ needs.protocol.outputs.typescript_outcome }}
           REHEARSAL: ${{ needs.rehearsal.result }}
           SECURITY: ${{ needs.security.result }}
           SUPPLY_CHAIN: ${{ needs.supply-chain.result }}
           SOURCE_SECURITY: ${{ needs.source-security.result }}
           PR_DESCRIPTION: ${{ needs.pr-description.result }}
+          RUN_ARTIFACTS_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts
         run: |
           set -uo pipefail
 
@@ -159,6 +164,15 @@ jobs:
             else
               echo "All eight check groups passed: soroban, evm, protocol, rehearsal, security, supply-chain, source-security, pr-description."
             fi
+            echo
+            echo "### Contract test suites by runtime"
+            echo
+            echo "| Runtime | Outcome | Source job | Existing artifacts |"
+            echo "| --- | --- | --- | --- |"
+            echo "| Soroban host | \`${SOROBAN_HOST_OUTCOME:-unknown}\` | \`soroban\` (\`${SOROBAN:-missing}\`) | [Run artifacts](${RUN_ARTIFACTS_URL}) |"
+            echo "| Soroban WASM | \`${SOROBAN_WASM_OUTCOME:-unknown}\` | \`soroban\` (\`${SOROBAN:-missing}\`) | [soroban-wasm-${{ github.sha }}](${RUN_ARTIFACTS_URL}) |"
+            echo "| Foundry | \`${FOUNDRY_OUTCOME:-unknown}\` | \`evm\` (\`${EVM:-missing}\`) | [evm-coverage-${{ github.sha }}](${RUN_ARTIFACTS_URL}) |"
+            echo "| TypeScript | \`${TYPESCRIPT_OUTCOME:-unknown}\` | \`protocol\` (\`${PROTOCOL:-missing}\`) | [Run artifacts](${RUN_ARTIFACTS_URL}) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ -n "$failed" ]; then

@@ -34,13 +34,42 @@ fn budget(w: &World) -> Budget {
     }
 }
 
-fn report(name: &str, input_bytes: u32, records: u32, before: Budget, after: Budget) -> Budget {
+fn report(
+    name: &str,
+    input_bytes: u32,
+    records: u32,
+    before: Budget,
+    after: Budget,
+    elapsed_us: u128,
+) -> Budget {
     let cpu = after.cpu.saturating_sub(before.cpu);
     let memory = after.memory.saturating_sub(before.memory);
     std::println!(
-        "HYPERION_BUDGET case={name} input_bytes={input_bytes} records={records} cpu={cpu} memory={memory}"
+        "HYPERION_BUDGET case={name} input_bytes={input_bytes} records={records} cpu={cpu} memory={memory} elapsed_us={elapsed_us}"
     );
     Budget { cpu, memory }
+}
+
+pub(super) fn compiler_profile() -> &'static str {
+    if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    }
+}
+
+pub(super) fn host_revision() -> &'static str {
+    let provenance = include_str!("../../../../vendor/provenance.json");
+    let key = "\"upstream_revision\": \"";
+    let start = provenance
+        .find(key)
+        .expect("vendor/provenance.json must record upstream_revision")
+        + key.len();
+    let rest = &provenance[start..];
+    let end = rest
+        .find('"')
+        .expect("upstream_revision must be a JSON string");
+    &rest[..end]
 }
 
 fn request(w: &World) -> OutboundRequest {
@@ -92,21 +121,30 @@ fn parked_claims(w: &World, count: u32) -> (Address, Address) {
 #[test]
 fn print_reproducible_quote_dispatch_inbound_and_settlement_budgets() {
     let w = World::new();
-    std::println!("HYPERION_BUDGET_RUNNER host=soroban-env-host-29.0.1 protocol={} encoding=ScVal-argument-vector-XDR setup_excluded=true", w.env.ledger().get().protocol_version);
+    std::println!(
+        "HYPERION_BUDGET_RUNNER host=soroban-env-host-29.0.1 host_revision={} profile={} scenario=native-router-quote-dispatch-inbound-settlement artifact_fingerprint=native-host protocol={} encoding=ScVal-argument-vector-XDR setup_excluded=true timing_informational=true",
+        host_revision(),
+        compiler_profile(),
+        w.env.ledger().get().protocol_version
+    );
     let input = (w.token_id.clone(), HUNDRED, EVM_DECIMALS)
         .to_xdr(&w.env)
         .len();
     let before = budget(&w);
+    let started = std::time::Instant::now();
     w.router()
         .quote_routes(&w.token_id, &HUNDRED, &EVM_DECIMALS);
-    report("quote", input, 0, before, budget(&w));
+    let elapsed_us = started.elapsed().as_micros();
+    report("quote", input, 0, before, budget(&w), elapsed_us);
 
     let w = World::new();
     let request = request(&w);
     let input = (w.user.clone(), request.clone()).to_xdr(&w.env).len();
     let before = budget(&w);
+    let started = std::time::Instant::now();
     w.router().bridge_out(&w.user, &request);
-    report("dispatch", input, 1, before, budget(&w));
+    let elapsed_us = started.elapsed().as_micros();
+    report("dispatch", input, 1, before, budget(&w), elapsed_us);
 
     let w = World::new();
     w.fund_rail(HUNDRED);
@@ -130,24 +168,44 @@ fn print_reproducible_quote_dispatch_inbound_and_settlement_budgets() {
         .to_xdr(&w.env)
         .len();
     let before = budget(&w);
+    let started = std::time::Instant::now();
     deliver(&w, 1);
-    report("inbound", input, 1, before, budget(&w));
+    let elapsed_us = started.elapsed().as_micros();
+    report("inbound", input, 1, before, budget(&w), elapsed_us);
 
     let w = World::new();
     let (token, settler) = parked_claims(&w, SMALL_RECORDS);
     w.failable(&token).set_blocked(&w.recipient, &false);
     let input = (settler.clone(), 1u64).to_xdr(&w.env).len();
     let before = budget(&w);
+    let started = std::time::Instant::now();
     w.router().settle_claim(&settler, &1);
-    let small = report("settlement", input, SMALL_RECORDS, before, budget(&w));
+    let elapsed_us = started.elapsed().as_micros();
+    let small = report(
+        "settlement",
+        input,
+        SMALL_RECORDS,
+        before,
+        budget(&w),
+        elapsed_us,
+    );
 
     let w = World::new();
     let (token, settler) = parked_claims(&w, LARGE_RECORDS);
     w.failable(&token).set_blocked(&w.recipient, &false);
     let input = (settler.clone(), 1u64).to_xdr(&w.env).len();
     let before = budget(&w);
+    let started = std::time::Instant::now();
     w.router().settle_claim(&settler, &1);
-    let large = report("settlement", input, LARGE_RECORDS, before, budget(&w));
+    let elapsed_us = started.elapsed().as_micros();
+    let large = report(
+        "settlement",
+        input,
+        LARGE_RECORDS,
+        before,
+        budget(&w),
+        elapsed_us,
+    );
     std::println!("HYPERION_BUDGET_COMPARISON case=settlement baseline_records=1 compared_records=32 cpu_delta={} memory_delta={}", i128::from(large.cpu) - i128::from(small.cpu), i128::from(large.memory) - i128::from(small.memory));
     assert!(small.cpu > 0 && small.memory > 0);
     // Numbered storage must not scan all unrelated claims to settle one indexed claim.
