@@ -328,16 +328,22 @@ export function comparePackageFiles(actual, expected) {
   return { changed, missing, extra };
 }
 
+export function extractPackageFiles(files, destinationRoot) {
+  for (const [path, contents] of files) {
+    const target = resolve(destinationRoot, ...path.split("/"));
+    if (!target.startsWith(`${destinationRoot}${sep}`)) {
+      throw new Error(`unsafe package path: ${path}`);
+    }
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, contents, { flag: "wx", mode: 0o644 });
+  }
+}
+
 export function smokeTestPackage(files) {
   const temporary = mkdtempSync(join(tmpdir(), "hyperion-protocol-smoke-"));
   try {
     const packageRoot = join(temporary, "consumer", "node_modules", "@hyperion", "protocol");
-    for (const [path, contents] of files) {
-      const target = resolve(packageRoot, ...path.split("/"));
-      if (!target.startsWith(`${packageRoot}${sep}`)) throw new Error(`unsafe smoke path: ${path}`);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, contents, { flag: "wx", mode: 0o644 });
-    }
+    extractPackageFiles(files, packageRoot);
     const entry = join(temporary, "consumer");
     const script = [
       'import * as protocol from "@hyperion/protocol";',

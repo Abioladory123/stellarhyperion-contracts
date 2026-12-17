@@ -17,6 +17,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
+export { compareAcceptanceManifests } from "./compare-acceptance-manifests.mjs";
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
@@ -25,6 +26,43 @@ const require = createRequire(
   path.join(ROOT, "packages/protocol/package.json"),
 );
 const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
+export const UNKNOWN_HISTORICAL_DATE = "unknown-historical-date";
+const ISO_TIMESTAMP =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function parseIsoTimestamp(value, label) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || !ISO_TIMESTAMP.test(value) || !Number.isFinite(Date.parse(value)))
+    throw new Error(`${label} must be a valid ISO-8601 timestamp`);
+  return value;
+}
+
+function resolveObservationProvenance(live, options = {}) {
+  const rawManifestTime =
+    live.fixtureGeneratedAt ?? live.manifestGeneratedAt ?? live.generatedAt;
+  const recordedFixtureGeneratedAt =
+    rawManifestTime === UNKNOWN_HISTORICAL_DATE
+      ? UNKNOWN_HISTORICAL_DATE
+      : (parseIsoTimestamp(rawManifestTime, "snapshot fixture generation time") ??
+        UNKNOWN_HISTORICAL_DATE);
+
+  const snapshotReadTime = parseIsoTimestamp(
+    live.lastReadAt ?? live.observedAt ?? live.checkedAt ?? live.observation?.checkedAt,
+    "snapshot last read time",
+  );
+  const overrideReadTime = parseIsoTimestamp(options.lastReadAt, "lastReadAt option");
+  const lastReadAt = overrideReadTime ?? snapshotReadTime ?? new Date().toISOString();
+
+  return {
+    recordedFixtureGeneratedAt,
+    lastReadAt,
+    manifestTimeStatus:
+      recordedFixtureGeneratedAt === UNKNOWN_HISTORICAL_DATE
+        ? UNKNOWN_HISTORICAL_DATE
+        : "recorded",
+    liveReadTimeStatus: snapshotReadTime ? "snapshot-recorded" : "verified-at-read",
+  };
+}
 export async function loadRegistry(revision, root = ROOT) {
   if (typeof revision !== "string" || !/^git:[a-f0-9]{40}$/.test(revision))
     throw new Error("--revision requires git:<full 40-character commit SHA>");
@@ -121,9 +159,10 @@ function same(left, right) {
     return left.toLowerCase() === right.toLowerCase();
   return left === right;
 }
-export function compareRegistry(live, network, selected) {
+export function compareRegistry(live, network, selected, options = {}) {
   if (!plain(live) || live.network !== network)
     throw new Error("snapshot must name the selected network");
+  const observationProvenance = resolveObservationProvenance(live, options);
   const { registry, commit, sourceSha256 } = selected;
   const chain = registry.chainByKey(network);
   if (!chain) throw new Error(`unknown selected registry chain ${network}`);
@@ -214,6 +253,7 @@ export function compareRegistry(live, network, selected) {
     registryRevision: `git:${commit}`,
     registrySourceSha256: sourceSha256,
     evidenceOrigin: "recorded-read-only-observations",
+    observationProvenance,
     network,
     results,
     counts: Object.fromEntries(
