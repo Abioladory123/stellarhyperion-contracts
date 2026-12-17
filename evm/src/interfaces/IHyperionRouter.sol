@@ -508,6 +508,15 @@ interface IHyperionRouter {
     /// @return The remaining headroom, which decays as the window slides rather than resetting.
     function flowAvailable(address token, RouteKind route) external view returns (uint256);
 
+    /// @notice Current and next flow-limit window boundaries from local observed configuration.
+    /// @return windowDuration Configured flow window length in seconds.
+    /// @return currentWindowStart Inclusive start timestamp of the active window.
+    /// @return nextWindowStart Start timestamp of the following window.
+    function flowWindowTiming()
+        external
+        view
+        returns (uint64 windowDuration, uint64 currentWindowStart, uint64 nextWindowStart);
+
     /// @notice The adapter registered for a rail, or zero.
     /// @param route The rail to read.
     /// @return Its adapter, or the zero address when the rail has not been wired up.

@@ -112,4 +112,15 @@ contract FlowGuardTest is Test {
         flow.consume(LIMIT, LIMIT, WINDOW, WINDOW);
         assertEq(flow.available(LIMIT, WINDOW, WINDOW), 0);
     }
+
+    function test_window_bounds_track_exact_transition() public view {
+        uint64 boundary = WINDOW * 5;
+        (uint64 currentBefore, uint64 nextBefore) = flow.windowBounds(boundary - 1, WINDOW);
+        assertEq(currentBefore, WINDOW * 4);
+        assertEq(nextBefore, boundary);
+
+        (uint64 currentAt, uint64 nextAt) = flow.windowBounds(boundary, WINDOW);
+        assertEq(currentAt, boundary);
+        assertEq(nextAt, boundary + WINDOW);
+    }
 }
