@@ -17,7 +17,7 @@ import urllib.error
 import urllib.parse
 
 from check_pr_description import DEPENDENCY_BOTS, validate_description, visible_markdown
-from enforce_pr_assignments import Enforcement, GitHub, text_references
+from enforce_pr_assignments import Enforcement, GitHub, optional_issue, text_references
 from pr_safety import CONTEXT as SAFETY_CONTEXT, STATUS_AUTHOR, compare as safety_compare, findings as safety_findings
 
 CI_PATH = ".github/workflows/dev-ci.yml"
@@ -170,8 +170,8 @@ class AutoMerge:
         refs |= self.github.linked_issues(pr["number"])
         issues = []
         for repo, number in sorted(refs):
-            issue = self.github.request(f"repos/{repo}/issues/{number}")
-            if "pull_request" not in issue:
+            issue = optional_issue(self.github, repo, number)
+            if issue is not None:
                 issues.append((repo, number, issue.get("title"), issue.get("body"), issue.get("state"),
                                tuple(sorted(user["login"].lower() for user in issue["assignees"]))))
         return tuple(issues)
@@ -444,8 +444,8 @@ class IssueCompletion:
         refs = {(repo, issue) for repo, issue in refs if repo.split("/")[0] == organization}
         candidates = []
         for repo, issue_number in sorted(refs):
-            issue = self.github.request(f"repos/{repo}/issues/{issue_number}")
-            if ("pull_request" not in issue
+            issue = optional_issue(self.github, repo, issue_number)
+            if (issue is not None
                     and author in {user["login"].lower() for user in issue["assignees"]}
                     and not (issue.get("state") == "closed" and issue.get("state_reason") == "completed")):
                 candidates.append((repo, issue_number))
