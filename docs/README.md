@@ -15,6 +15,8 @@ divergence.
 
 `HOSTILE_FIXTURES.md` documents the test-only hostile Soroban token and rail-receiver fixtures, what each mode does at the router's real boundaries, and the rollback invariants the suite asserts.
 
+`EVM_LOCAL_STATE_RUNBOOK.md` documents repeatable Anvil local-state snapshot and reset workflows for `HyperionRouter` and its Foundry deployment scripts, what resetting destroys, and which fixture outputs are safe to share.
+
 ## Compatibility and migration notes
 
 - Hyperion note version 1 remains the only supported wire layout. Decoders dispatch by version
