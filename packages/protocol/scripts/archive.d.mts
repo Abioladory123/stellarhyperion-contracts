@@ -20,4 +20,5 @@ export function comparePackageFiles(
   actual: Map<string, Buffer>,
   expected: Map<string, Buffer>,
 ): PackageDifferences;
+export function extractPackageFiles(files: Map<string, Buffer>, destinationRoot: string): void;
 export function smokeTestPackage(files: Map<string, Buffer>): void;

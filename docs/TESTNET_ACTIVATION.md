@@ -628,6 +628,8 @@ including `interchainTokenService`, `gasService`, `gateway`, and `chainName` whe
 Stellar identifiers, issuers, passphrases and provider chain names compare exactly; EVM address
 casing compares semantically. Unknown and inferred fields both prevent a healthy ready report.
 The input snapshot remains recorded read-only observations, not proof of public-network finality.
+See `DEPLOYMENT_IDENTITY_TROUBLESHOOTING.md` for the deployment identity troubleshooting matrix
+(network mismatch, stale archive, absent optional chain, and local fixture scenarios).
 
 ## Durable deployment recovery
 

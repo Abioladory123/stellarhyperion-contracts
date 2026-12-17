@@ -15,6 +15,8 @@ divergence.
 
 `HOSTILE_FIXTURES.md` documents the test-only hostile Soroban token and rail-receiver fixtures, what each mode does at the router's real boundaries, and the rollback invariants the suite asserts.
 
+`DEPLOYMENT_IDENTITY_TROUBLESHOOTING.md` documents the deployment identity troubleshooting matrix for network mismatch, stale archive, absent optional chain, and local fixture scenarios.
+
 ## Compatibility and migration notes
 
 - Hyperion note version 1 remains the only supported wire layout. Decoders dispatch by version

@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { compareRegistry, loadRegistry } from "../verify-registry.mjs";
+import {
+  UNKNOWN_HISTORICAL_DATE,
+  compareRegistry,
+  loadRegistry,
+} from "../verify-registry.mjs";
 
 const commit = "5d57a1ee944e28f0a06539b7225cf93d729f77d1";
 const chain = {
@@ -144,4 +148,61 @@ test("selected revision must be an exact commit, and extraction uses that commit
   } finally {
     actual.cleanup();
   }
+});
+
+test("verification output separates recorded fixture generation time from last read and uses distinct unknown historical date", () => {
+  const historical = compareRegistry(snapshot(), "stellar-testnet", selected, {
+    lastReadAt: "2026-12-17T09:00:00.000Z",
+  });
+  assert.equal(historical.healthy, true);
+  assert.equal(
+    historical.observationProvenance.recordedFixtureGeneratedAt,
+    UNKNOWN_HISTORICAL_DATE,
+  );
+  assert.equal(
+    historical.observationProvenance.manifestTimeStatus,
+    UNKNOWN_HISTORICAL_DATE,
+  );
+  assert.equal(
+    historical.observationProvenance.lastReadAt,
+    "2026-12-17T09:00:00.000Z",
+  );
+  assert.equal(
+    historical.observationProvenance.liveReadTimeStatus,
+    "verified-at-read",
+  );
+
+  const recorded = compareRegistry(
+    {
+      ...snapshot(),
+      generatedAt: "2026-10-29T10:17:56.262Z",
+      observedAt: "2026-12-17T08:30:00.000Z",
+    },
+    "stellar-testnet",
+    selected,
+  );
+  assert.equal(recorded.healthy, true);
+  assert.equal(
+    recorded.observationProvenance.recordedFixtureGeneratedAt,
+    "2026-10-29T10:17:56.262Z",
+  );
+  assert.equal(recorded.observationProvenance.manifestTimeStatus, "recorded");
+  assert.equal(
+    recorded.observationProvenance.lastReadAt,
+    "2026-12-17T08:30:00.000Z",
+  );
+  assert.equal(
+    recorded.observationProvenance.liveReadTimeStatus,
+    "snapshot-recorded",
+  );
+
+  assert.throws(
+    () =>
+      compareRegistry(
+        { ...snapshot(), generatedAt: "not-a-timestamp" },
+        "stellar-testnet",
+        selected,
+      ),
+    /ISO-8601/,
+  );
 });
