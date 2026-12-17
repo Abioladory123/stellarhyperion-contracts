@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "adapter": "CDMOLDF4SJDEDRWTDF7XAYMSRE6L3YEHHIRF57CFWNQYNC6ZOZ5LWCWF",
+  "admin": "GDXRQQETEZHGRJTE3U7DYGIWGGYGMM6EAS5NWGPGN2WXFXZYZ6QZIANA",
+  "router": "CCXPCT3YFLVANSF3AQMYCCZVGCMLTURAYQ6O6DYGQJMTKVYQL6NTOC2V",
+  "bridge": "CAALLBRIDGEBRIDGE000000000000000000000000000000000000000",
+  "native": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "validatorPublicKey": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+  "validatorEpoch": 1,
+  "network": "stellar-testnet",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "developmentOnly": true,
+  "status": "disabled",
+  "routes": ["axelar-its", "cctp", "allbridge"],
+  "routeTable": {
+    "axelar-its": { "present": true, "enabled": true },
+    "cctp": { "present": true, "enabled": true },
+    "allbridge": { "present": true, "enabled": false }
+  },
+  "routeEnabled": false,
+  "emergencyDisabled": true,
+  "railOpen": false,
+  "lanes": [
+    {
+      "chain": "ethereum",
+      "allbridgeChainId": 2,
+      "enabled": false
+    }
+  ]
+}
