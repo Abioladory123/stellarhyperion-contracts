@@ -15,6 +15,8 @@ divergence.
 
 `HOSTILE_FIXTURES.md` documents the test-only hostile Soroban token and rail-receiver fixtures, what each mode does at the router's real boundaries, and the rollback invariants the suite asserts.
 
+`ALLBRIDGE_EVIDENCE_CATALOG.md` catalogs Allbridge evidence fields by originating component (router, development adapter, fixture provider) and distinguishes reconstructed examples from real acceptance evidence.
+
 ## Compatibility and migration notes
 
 - Hyperion note version 1 remains the only supported wire layout. Decoders dispatch by version

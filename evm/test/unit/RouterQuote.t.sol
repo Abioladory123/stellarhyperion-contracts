@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
+import {Vm} from "forge-std/Vm.sol";
+
+import {RouteDisabled} from "../../src/HyperionErrors.sol";
 import {HyperionRouter} from "../../src/HyperionRouter.sol";
 import {
     ActionKind,
     AdminAction,
     Destination,
+    OutboundRequest,
     QuoteBlocker,
     RouteKind,
     RouteQuote,
@@ -340,9 +344,69 @@ contract RouterQuoteTest is Fixture {
         if (!quoted) assertFalse(sent, "a refused quote must never become a working transfer");
     }
 
+    function test_preview_calls_leave_balances_state_and_logs_unchanged() public {
+        _enableRoute(RouteKind.Allbridge, false);
+        vm.deal(alice, 1 ether);
+
+        uint256 aliceUsdcBefore = usdc.balanceOf(alice);
+        uint256 treasuryUsdcBefore = usdc.balanceOf(treasury);
+        uint256 routerUsdcBefore = usdc.balanceOf(address(router));
+        uint256 aliceNativeBefore = alice.balance;
+        uint256 routerNativeBefore = address(router).balance;
+        uint256 cctpNativeBefore = address(cctpRail).balance;
+
+        OutboundRequest memory cctpReq = _usdcRequest(AMOUNT);
+        OutboundRequest memory disabledReq = _usdcRequest(AMOUNT);
+        disabledReq.route = RouteKind.Allbridge;
+
+        vm.record();
+        vm.recordLogs();
+
+        RouteQuote memory configuredQuote =
+            router.quote(RouteKind.Cctp, address(usdc), AMOUNT, _dest(G_ADDR), STELLAR_DECIMALS);
+        RouteQuoteV2 memory configuredV2 =
+            router.quoteV2(RouteKind.Cctp, address(usdc), AMOUNT, _dest(G_ADDR), STELLAR_DECIMALS);
+        RouteQuote memory disabledQuote =
+            router.quote(RouteKind.Allbridge, address(usdc), AMOUNT, _dest(G_ADDR), STELLAR_DECIMALS);
+        RouteQuote[] memory allQuotes =
+            router.quoteAll(address(usdc), AMOUNT, _dest(G_ADDR), STELLAR_DECIMALS);
+        bytes4 cctpBlocker = router.explainOutbound(cctpReq, 0, 0);
+        bytes4 disabledBlocker = router.explainOutbound(disabledReq, 0, 0);
+        router.checkOutbound(cctpReq, 0, 0);
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(logs.length, 0, "preview paths must emit no logs");
+        _assertNoWrites(address(router));
+        _assertNoWrites(address(usdc));
+        _assertNoWrites(address(cctpRail));
+        _assertNoWrites(address(allbridgeRail));
+
+        assertTrue(configuredQuote.available);
+        assertGt(configuredQuote.fee, 0, "nonzero fee metadata must be priced");
+        assertEq(configuredV2.fee, configuredQuote.fee);
+        assertFalse(disabledQuote.available);
+        assertEq(uint8(disabledQuote.reason), uint8(QuoteBlocker.RouteDisabled));
+        assertEq(allQuotes.length, 4);
+        assertFalse(allQuotes[uint8(RouteKind.Allbridge)].available);
+        assertEq(cctpBlocker, bytes4(0));
+        assertEq(disabledBlocker, RouteDisabled.selector);
+
+        assertEq(usdc.balanceOf(alice), aliceUsdcBefore);
+        assertEq(usdc.balanceOf(treasury), treasuryUsdcBefore);
+        assertEq(usdc.balanceOf(address(router)), routerUsdcBefore);
+        assertEq(alice.balance, aliceNativeBefore);
+        assertEq(address(router).balance, routerNativeBefore);
+        assertEq(address(cctpRail).balance, cctpNativeBefore);
+    }
+
     // -------------------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------------------
+
+    function _assertNoWrites(address target) internal {
+        (, bytes32[] memory writes) = vm.accesses(target);
+        assertEq(writes.length, 0, "preview paths must not write storage");
+    }
 
     function _q(RouteKind route, string memory strkey) internal view returns (RouteQuote memory) {
         return router.quote(route, address(usdc), AMOUNT, _dest(strkey), STELLAR_DECIMALS);
