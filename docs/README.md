@@ -31,7 +31,8 @@ divergence.
 - The Axelar token-manager probe (`probe_token_manager`) is an additive read-only view. It
   establishes token id, manager type, local mapping, remote trust and paid-send reads through
   real ITS calls. Unknown manager types and missing methods block it, and a matching symbol never
-  qualifies a mapping. See `AXELAR_TOKEN_MANAGER_PROBE.md`.
+  qualifies a mapping. See `AXELAR_TOKEN_MANAGER_PROBE.md` and
+  `AXELAR_TOKEN_REPRESENTATION_DECISION_TREE.md`.
 - `script/stellar/custody-audit.mjs` is an offline orphaned-custody auditor built on existing
   router and token views; there is no contract change, because the router is at the 64KB limit. It
   separates unsettled claims from unexplained router and adapter balances, reports missing

@@ -1,0 +1,677 @@
+{
+  "schemaVersion": 1,
+  "generatedFrom": "soroban/crates/hyperion-adapter-axelar/src/events.rs",
+  "topicCeiling": 4,
+  "events": [
+    {
+      "name": "Dispatched",
+      "summary": "Funds handed to ITS on the way out.",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_out",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "token",
+          "type": "Address",
+          "required": true
+        },
+        {
+          "position": 3,
+          "kind": "field",
+          "name": "destination_chain",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "amount",
+          "type": "i128",
+          "required": true
+        },
+        {
+          "name": "token_id",
+          "type": "BytesN<32>",
+          "required": true
+        },
+        {
+          "name": "axelar_chain",
+          "type": "String",
+          "required": true
+        },
+        {
+          "name": "destination_address",
+          "type": "Bytes",
+          "required": true
+        },
+        {
+          "name": "token_manager_type",
+          "type": "TokenManagerType",
+          "required": true
+        },
+        {
+          "name": "note",
+          "type": "Option<Bytes>",
+          "required": false
+        },
+        {
+          "name": "router_nonce",
+          "type": "u64",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_out",
+          "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          "sepolia"
+        ],
+        "data": {
+          "amount": "10000000",
+          "token_id": "0x1111111111111111111111111111111111111111111111111111111111111111",
+          "axelar_chain": "ethereum-sepolia",
+          "destination_address": "0x01abababababababababababababababababababab000000000000002a",
+          "token_manager_type": "LockUnlock",
+          "note": "0x01abababababababababababababababababababab000000000000002a",
+          "router_nonce": 42
+        }
+      }
+    },
+    {
+      "name": "Received",
+      "summary": "A transfer ITS delivered here, and that this adapter passed on to the router.",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_in",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "token",
+          "type": "Address",
+          "required": true
+        },
+        {
+          "position": 3,
+          "kind": "field",
+          "name": "source_chain",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "amount",
+          "type": "i128",
+          "required": true
+        },
+        {
+          "name": "token_id",
+          "type": "BytesN<32>",
+          "required": true
+        },
+        {
+          "name": "message_id",
+          "type": "String",
+          "required": true
+        },
+        {
+          "name": "recipient",
+          "type": "Address",
+          "required": true
+        },
+        {
+          "name": "nonce",
+          "type": "u64",
+          "required": true
+        },
+        {
+          "name": "claim_id",
+          "type": "u64",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_in",
+          "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          "sepolia"
+        ],
+        "data": {
+          "amount": "10000000",
+          "token_id": "0x1111111111111111111111111111111111111111111111111111111111111111",
+          "message_id": "0xaaaa1111-1",
+          "recipient": "GDXRQQETEZHGRJTE3U7DYGIWGGYGMM6EAS5NWGPGN2WXFXZYZ6QZIANA",
+          "nonce": 42,
+          "claim_id": 0
+        }
+      }
+    },
+    {
+      "name": "Swept",
+      "summary": "Leftovers moved out of the adapter and into the treasury.",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_dust",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "token",
+          "type": "Address",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "amount",
+          "type": "i128",
+          "required": true
+        },
+        {
+          "name": "treasury",
+          "type": "Address",
+          "required": true
+        },
+        {
+          "name": "caller",
+          "type": "Address",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_dust",
+          "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+        ],
+        "data": {
+          "amount": "10000000",
+          "treasury": "GDXRQQETEZHGRJTE3U7DYGIWGGYGMM6EAS5NWGPGN2WXFXZYZ6QZIANA",
+          "caller": "GDXRQQETEZHGRJTE3U7DYGIWGGYGMM6EAS5NWGPGN2WXFXZYZ6QZIANA"
+        }
+      }
+    },
+    {
+      "name": "LinkSet",
+      "summary": "LinkSet event",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_cfg",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "chain",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "axelar_chain",
+          "type": "String",
+          "required": true
+        },
+        {
+          "name": "peer",
+          "type": "BytesN<20>",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_cfg",
+          "sepolia"
+        ],
+        "data": {
+          "axelar_chain": "ethereum-sepolia",
+          "peer": "0x2222222222222222222222222222222222222222"
+        }
+      }
+    },
+    {
+      "name": "TokenMapped",
+      "summary": "TokenMapped event",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_cfg",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "token",
+          "type": "Address",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "token_id",
+          "type": "BytesN<32>",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_cfg",
+          "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+        ],
+        "data": {
+          "token_id": "0x1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      }
+    },
+    {
+      "name": "DestinationCapabilitySet",
+      "summary": "DestinationCapabilitySet event",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_cfg",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "chain",
+          "type": "String",
+          "required": true
+        },
+        {
+          "position": 3,
+          "kind": "field",
+          "name": "token_id",
+          "type": "BytesN<32>",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "token_manager_type",
+          "type": "TokenManagerType",
+          "required": true
+        },
+        {
+          "name": "capability",
+          "type": "DestinationCapability",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_cfg",
+          "sepolia",
+          "0x1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        "data": {
+          "token_manager_type": "LockUnlock",
+          "capability": "PaidIts"
+        }
+      }
+    },
+    {
+      "name": "AdminChanged",
+      "summary": "AdminChanged event",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_cfg",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "old",
+          "type": "Address",
+          "required": true
+        },
+        {
+          "position": 3,
+          "kind": "field",
+          "name": "new",
+          "type": "Address",
+          "required": true
+        }
+      ],
+      "dataFields": [],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_cfg",
+          "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+          "GDXRQQETEZHGRJTE3U7DYGIWGGYGMM6EAS5NWGPGN2WXFXZYZ6QZIANA"
+        ],
+        "data": {}
+      }
+    },
+    {
+      "name": "PeerRotationQueued",
+      "summary": "PeerRotationQueued event",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_cfg",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "chain",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "current_peer",
+          "type": "BytesN<20>",
+          "required": true
+        },
+        {
+          "name": "new_peer",
+          "type": "BytesN<20>",
+          "required": true
+        },
+        {
+          "name": "eta",
+          "type": "u64",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_cfg",
+          "sepolia"
+        ],
+        "data": {
+          "current_peer": "0x2222222222222222222222222222222222222222",
+          "new_peer": "0x2222222222222222222222222222222222222222",
+          "eta": 1735689600
+        }
+      }
+    },
+    {
+      "name": "PeerRotated",
+      "summary": "PeerRotated event",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_cfg",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "chain",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "old_peer",
+          "type": "BytesN<20>",
+          "required": true
+        },
+        {
+          "name": "new_peer",
+          "type": "BytesN<20>",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_cfg",
+          "sepolia"
+        ],
+        "data": {
+          "old_peer": "0x2222222222222222222222222222222222222222",
+          "new_peer": "0x2222222222222222222222222222222222222222"
+        }
+      }
+    },
+    {
+      "name": "PeerRotationCancelled",
+      "summary": "PeerRotationCancelled event",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_cfg",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "chain",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "cancelled_peer",
+          "type": "BytesN<20>",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_cfg",
+          "sepolia"
+        ],
+        "data": {
+          "cancelled_peer": "0x2222222222222222222222222222222222222222"
+        }
+      }
+    },
+    {
+      "name": "ChainStatusChanged",
+      "summary": "ChainStatusChanged event",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_cfg",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "chain",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "enabled",
+          "type": "bool",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_cfg",
+          "sepolia"
+        ],
+        "data": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "name": "NoteVersionRequired",
+      "summary": "NoteVersionRequired event",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_cfg",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "chain",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "dataFields": [
+        {
+          "name": "version",
+          "type": "u32",
+          "required": true
+        }
+      ],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_cfg",
+          "sepolia"
+        ],
+        "data": {
+          "version": 1
+        }
+      }
+    },
+    {
+      "name": "LinkRemoved",
+      "summary": "LinkRemoved event",
+      "topics": [
+        {
+          "position": 0,
+          "kind": "static",
+          "value": "hyperion",
+          "type": "Symbol"
+        },
+        {
+          "position": 1,
+          "kind": "static",
+          "value": "axl_cfg",
+          "type": "Symbol"
+        },
+        {
+          "position": 2,
+          "kind": "field",
+          "name": "chain",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "dataFields": [],
+      "example": {
+        "topics": [
+          "hyperion",
+          "axl_cfg",
+          "sepolia"
+        ],
+        "data": {}
+      }
+    }
+  ]
+}

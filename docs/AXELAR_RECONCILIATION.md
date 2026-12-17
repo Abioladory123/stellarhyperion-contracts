@@ -5,6 +5,7 @@ The read-only CLI compares an encoded Hyperion source note and its dispatch tupl
 ```sh
 node script/stellar/reconcile-axelar.mjs --evidence evidence.json --strict
 node script/stellar/reconcile-axelar.mjs --fixture script/stellar/test/fixtures/reconciliation/verified --strict
+node script/stellar/reconcile-axelar.mjs --annotate script/stellar/test/fixtures/reconciliation/multi-event-tx.json
 ```
 
 Input contains `sourceIntent` and `candidatePayment`. The source must specify `direction`, a complete encoded `note`, a nonzero 32-byte `tokenId`, a positive integer `amount`, and the full source `commandId` or `messageId`. The candidate must supply the matching recipient, token, amount and identity. Outbound command IDs are nonzero 32-byte hex; inbound message IDs are opaque, case-sensitive printable strings of 1–512 bytes. Conflicting command/message aliases are refused.
@@ -20,3 +21,9 @@ The SDK exports `reconcileAxelarPayment`. Rust exports `verify_outbound_reconcil
 The additive adapter views `inspectOutboundNote` / `inspectInboundNote` and `inspect_outbound_note` / `inspect_inbound_note` use the established wire decoders. They inspect payloads without authorization or state changes. Wire layouts and stored contract state are unchanged. Using these views on an existing deployment requires a reviewed adapter upgrade; running the standalone CLI does not.
 
 SDK/CLI parity fixtures exercise full identity mismatches, unsafe amounts, note hex, inbound Strkey kinds/checksums, partial receipts and raw-reference collisions. Rust and Foundry suites exercise the actual inspection entrypoints and existing authentication/replay/claim paths. Local verification and artifact-generation results are recorded in the PR description.
+
+## Offline multi-event annotation mode
+
+`--annotate <events.json>` (and `annotateAxelarEvents`) classifies multi-event transaction fixtures into known Hyperion router, Axelar adapter, ITS/gateway/gas, and token-movement roles, while explicitly marking unrecognized events as `role: "unrelated"` (`known: false`, `relatedToAxelarFlow: false`).
+
+Every annotation report sets `evidenceOnly: true`, `executionProofVerified: false`, `sufficientEvidenceOfPayout: false`, and `payoutVerificationStatus: "not-verified-by-annotation"`. Log-role annotations are for offline triage only and must never be treated as sufficient evidence of payout, custody, finality, or settlement.
