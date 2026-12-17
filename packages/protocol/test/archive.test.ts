@@ -1,11 +1,13 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 import {
+  collectPackageFiles,
+  compareArchiveReproducibility,
   comparePackageFiles,
   createPackageArchive,
   parsePackageArchive,
@@ -158,6 +160,58 @@ describe("SDK release archives", () => {
     expect(() =>
       parsePackageArchive(rawArchive([{ path: "package/../escape", content: Buffer.from("x") }])),
     ).toThrow(/unsafe archive path/);
+  });
+
+  it("distinguishes reproducible uncompressed inventory and semantic content from gzip metadata", () => {
+    const fixture = packageFiles();
+    const dirA = mkdtempSync(join(tmpdir(), "protocol-repro-a-"));
+    const dirB = mkdtempSync(join(tmpdir(), "protocol-repro-b-"));
+    try {
+      const writeFixture = (root: string, mtimeSeconds: number) => {
+        for (const [relPath, content] of fixture) {
+          const target = join(root, relPath);
+          mkdirSync(dirname(target), { recursive: true });
+          writeFileSync(target, content);
+          utimesSync(target, mtimeSeconds, mtimeSeconds);
+        }
+      };
+
+      writeFixture(dirA, 1_700_000_000);
+      writeFixture(dirB, 1_750_000_000);
+
+      const archiveA = createPackageArchive(collectPackageFiles(dirA));
+      const archiveB = createPackageArchive(collectPackageFiles(dirB));
+      expect(compareArchiveReproducibility(archiveA, archiveB)).toMatchObject({
+        archiveHashMatch: true,
+        uncompressedInventoryMatch: true,
+        semanticContentMatch: true,
+        differences: { changed: [], missing: [], extra: [] },
+      });
+
+      // Mutate gzip header clock (bytes 4..7) and OS byte (byte 9) without touching tar content.
+      const archiveBWithGzipMeta = Buffer.from(archiveB);
+      archiveBWithGzipMeta.writeUInt32LE(1_750_000_000, 4);
+      archiveBWithGzipMeta[9] = 3;
+
+      const report = compareArchiveReproducibility(archiveA, archiveBWithGzipMeta);
+      expect(report.archiveHashMatch).toBe(false);
+      expect(report.leftArchiveSha256).not.toBe(report.rightArchiveSha256);
+      expect(report.uncompressedInventoryMatch).toBe(true);
+      expect(report.semanticContentMatch).toBe(true);
+      expect(report.differences).toEqual({ changed: [], missing: [], extra: [] });
+
+      const modified = new Map(fixture);
+      modified.set("dist/index.js", Buffer.from("export const root = false;\n"));
+      const modifiedArchive = createPackageArchive(modified);
+      const driftReport = compareArchiveReproducibility(archiveA, modifiedArchive);
+      expect(driftReport.archiveHashMatch).toBe(false);
+      expect(driftReport.uncompressedInventoryMatch).toBe(false);
+      expect(driftReport.semanticContentMatch).toBe(false);
+      expect(driftReport.differences.changed).toHaveLength(1);
+    } finally {
+      rmSync(dirA, { recursive: true, force: true });
+      rmSync(dirB, { recursive: true, force: true });
+    }
   });
 });
 

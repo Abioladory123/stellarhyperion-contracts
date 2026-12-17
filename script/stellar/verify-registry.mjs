@@ -225,6 +225,96 @@ export function compareRegistry(live, network, selected) {
     healthy: results.length > 0 && results.every((r) => r.state === "verified"),
   };
 }
+export async function verifyNetworks(
+  networks,
+  readSnapshotForNetwork,
+  selected,
+  options = {},
+) {
+  if (!Array.isArray(networks) || networks.length === 0)
+    throw new Error("verifyNetworks requires a non-empty list of networks");
+  if (new Set(networks).size !== networks.length)
+    throw new Error("verifyNetworks requires unique network keys");
+  if (typeof readSnapshotForNetwork !== "function")
+    throw new Error("verifyNetworks requires a readSnapshotForNetwork reader");
+
+  const signal = options.signal;
+  const reports = new Map();
+  let interrupted = false;
+  let cancelReason = null;
+
+  for (const network of networks) {
+    if (signal?.aborted) {
+      interrupted = true;
+      cancelReason =
+        signal.reason instanceof Error
+          ? signal.reason.message
+          : String(signal.reason ?? "verification interrupted");
+      break;
+    }
+    try {
+      const live = await readSnapshotForNetwork(network, { signal });
+      if (signal?.aborted) {
+        interrupted = true;
+        cancelReason =
+          signal.reason instanceof Error
+            ? signal.reason.message
+            : String(signal.reason ?? "verification interrupted");
+        break;
+      }
+      reports.set(network, compareRegistry(live, network, selected));
+    } catch (error) {
+      if (signal?.aborted || error?.name === "AbortError") {
+        interrupted = true;
+        cancelReason = error?.message || "verification interrupted";
+        break;
+      }
+      throw error;
+    }
+  }
+
+  const networkResults = networks.map((network) => {
+    const report = reports.get(network);
+    if (!report) {
+      return {
+        network,
+        status: "unchecked",
+        checked: false,
+        healthy: false,
+        report: null,
+      };
+    }
+    return {
+      network,
+      status: report.healthy ? "verified" : "unhealthy",
+      checked: true,
+      healthy: report.healthy,
+      report,
+    };
+  });
+
+  const checkedNetworks = networkResults
+    .filter((entry) => entry.checked)
+    .map((entry) => entry.network);
+  const uncheckedNetworks = networkResults
+    .filter((entry) => !entry.checked)
+    .map((entry) => entry.network);
+
+  return {
+    registryRevision: `git:${selected.commit}`,
+    registrySourceSha256: selected.sourceSha256,
+    evidenceOrigin: "recorded-read-only-observations",
+    interrupted,
+    cancelReason,
+    checkedNetworks,
+    uncheckedNetworks,
+    networkResults,
+    healthy:
+      !interrupted &&
+      networkResults.length > 0 &&
+      networkResults.every((entry) => entry.checked && entry.healthy),
+  };
+}
 function readSnapshot(filename) {
   const fd = openSync(filename, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
