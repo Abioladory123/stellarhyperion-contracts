@@ -51,3 +51,4 @@ export function compareArchiveReproducibility(
   rightInput: Buffer,
 ): ArchiveReproducibilityReport;
 export function smokeTestPackage(files: Map<string, Buffer>): void;
+export function verifyConsumerTypes(files: Map<string, Buffer>, tscBinPath?: string): void;

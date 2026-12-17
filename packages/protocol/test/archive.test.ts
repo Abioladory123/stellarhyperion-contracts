@@ -14,6 +14,7 @@ import {
   readRegularFile,
   sha256,
   smokeTestPackage,
+  verifyConsumerTypes,
 } from "../scripts/archive.mjs";
 
 function packageFiles(): Map<string, Buffer> {
@@ -94,6 +95,46 @@ describe("SDK release archives", () => {
       extra: [],
     });
     smokeTestPackage(expected);
+  });
+
+  it("verifies packaged declarations preserve bigint types and reject number conversions", () => {
+    const typed = new Map(packageFiles());
+    typed.set(
+      "package.json",
+      Buffer.from(
+        JSON.stringify({
+          name: "@hyperion/protocol",
+          version: "0.1.0",
+          type: "module",
+          types: "./dist/index.d.ts",
+          exports: {
+            ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
+            "./abi": { types: "./dist/abi/index.d.ts", import: "./dist/abi/index.js" },
+          },
+        }),
+      ),
+    );
+    const declarations = [
+      "export declare const RouteKind: { readonly Cctp: 0 };",
+      "export type RouteKind = 0;",
+      "export interface RouteMeta { readonly kind: RouteKind; readonly slug: string; }",
+      "export declare const ROUTE_META: Readonly<Record<RouteKind, RouteMeta>>;",
+      "export interface ConvertResult { readonly converted: bigint; readonly dust: bigint; }",
+      "export interface FeeSplit { readonly net: bigint; readonly fee: bigint; }",
+      "export declare function applyFee(amount: bigint, feeBps: number): FeeSplit;",
+      "export declare function convertDecimalsExact(amount: bigint, from: number, to: number): bigint;",
+    ].join("\n");
+    typed.set("dist/index.d.ts", Buffer.from(`${declarations}\n`));
+    typed.set("dist/abi/index.d.ts", Buffer.from("export declare const abi: true;\n"));
+
+    verifyConsumerTypes(typed);
+
+    const degraded = new Map(typed);
+    degraded.set(
+      "dist/index.d.ts",
+      Buffer.from(`${declarations.replace("amount: bigint", "amount: number")}\n`),
+    );
+    expect(() => verifyConsumerTypes(degraded)).toThrow(/unexpectedly succeeded/);
   });
 
   it("reports actual content changes, missing files and extra files with digests", () => {

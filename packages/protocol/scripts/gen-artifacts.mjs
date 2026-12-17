@@ -14,8 +14,17 @@
  *
  * Usage: npm run gen
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  existsSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -248,19 +257,74 @@ export * from "./errors.js";
 `;
 }
 
-async function main() {
-  mkdirSync(abiDir, { recursive: true });
+function parseArgs(argv) {
+  let check = false;
+  let outDir = abiDir;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--check") {
+      check = true;
+    } else if (arg === "--out-dir") {
+      const next = argv[i + 1];
+      if (!next) throw new Error("--out-dir requires a directory path");
+      outDir = resolve(next);
+      i += 1;
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
+    }
+  }
+  return { check, outDir };
+}
+
+function normalizeText(value) {
+  return value
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .trimEnd();
+}
+
+function meaningfulContentEqual(filename, expectedContent, actualContent) {
+  if (filename !== "errors.ts" && filename !== "index.ts") {
+    const abiMatch = /^[\s\S]*?export const ([A-Za-z0-9_]+) = (\[[\s\S]*\]) as const;\s*$/;
+    const expectedMatch = expectedContent.match(abiMatch);
+    const actualMatch = actualContent.match(abiMatch);
+    if (expectedMatch && actualMatch) {
+      if (expectedMatch[1] !== actualMatch[1]) return false;
+      try {
+        return (
+          JSON.stringify(JSON.parse(expectedMatch[2])) ===
+          JSON.stringify(JSON.parse(actualMatch[2]))
+        );
+      } catch {
+        // Fall back to normalized text comparison when JSON parsing fails.
+      }
+    }
+  }
+  return normalizeText(expectedContent) === normalizeText(actualContent);
+}
+
+async function generateAll(targetDir) {
+  mkdirSync(targetDir, { recursive: true });
+  const repoRoot = resolve(packageRoot, "..", "..");
 
   const loaded = TARGETS.map((target) => ({
     target,
     abi: readArtifact(target.file, target.contract),
   }));
 
-  const written = [];
+  const artifacts = [];
   for (const { target, abi } of loaded) {
-    const path = join(abiDir, `${target.module}.ts`);
-    writeFileSync(path, emitAbiModule(target, abi));
-    written.push(`${target.module}.ts`);
+    const filename = `${target.module}.ts`;
+    const content = emitAbiModule(target, abi);
+    writeFileSync(join(targetDir, filename), content);
+    artifacts.push({
+      filename,
+      content,
+      outputPath: relative(repoRoot, join(abiDir, filename)),
+      sourcePaths: [relative(repoRoot, join(artifactRoot, target.file, `${target.contract}.json`))],
+    });
   }
 
   const errorNames = readErrorNames();
@@ -268,26 +332,127 @@ async function main() {
     readArtifact(file, contract),
   );
   const selectors = await collectErrorSelectors([...loaded.map(({ abi }) => abi), ...supportAbis]);
-  writeFileSync(join(abiDir, "errors.ts"), emitErrorsModule(errorNames, selectors));
-  written.push("errors.ts");
+  const errorsContent = emitErrorsModule(errorNames, selectors);
+  writeFileSync(join(targetDir, "errors.ts"), errorsContent);
+  artifacts.push({
+    filename: "errors.ts",
+    content: errorsContent,
+    outputPath: relative(repoRoot, join(abiDir, "errors.ts")),
+    sourcePaths: [
+      relative(repoRoot, ERRORS_SOURCE),
+      ...SUPPORT_ERROR_ARTIFACTS.map(({ file, contract }) =>
+        relative(repoRoot, join(artifactRoot, file, `${contract}.json`)),
+      ),
+    ],
+  });
 
-  writeFileSync(join(abiDir, "index.ts"), emitIndexModule(TARGETS));
-  written.push("index.ts");
+  const indexContent = emitIndexModule(TARGETS);
+  writeFileSync(join(targetDir, "index.ts"), indexContent);
+  artifacts.push({
+    filename: "index.ts",
+    content: indexContent,
+    outputPath: relative(repoRoot, join(abiDir, "index.ts")),
+    sourcePaths: [relative(repoRoot, join(here, "gen-artifacts.mjs"))],
+  });
+
+  return { artifacts, errorNames, selectors, loaded, supportAbis };
+}
+
+async function runIsolatedCheck() {
+  const repoRoot = resolve(packageRoot, "..", "..");
+  const isolatedDir = mkdtempSync(join(tmpdir(), "hyperion-abi-check-"));
+  try {
+    const { artifacts } = await generateAll(isolatedDir);
+    const stale = [];
+    const missing = [];
+    const expectedNames = new Set(artifacts.map((a) => a.filename));
+
+    for (const artifact of artifacts) {
+      const committedFile = join(abiDir, artifact.filename);
+      if (!existsSync(committedFile)) {
+        missing.push(artifact);
+        continue;
+      }
+      const committedContent = readFileSync(committedFile, "utf8");
+      if (!meaningfulContentEqual(artifact.filename, artifact.content, committedContent)) {
+        stale.push(artifact);
+      }
+    }
+
+    const unexpected = existsSync(abiDir)
+      ? readdirSync(abiDir)
+          .filter((name) => name.endsWith(".ts") && !expectedNames.has(name))
+          .map((name) => relative(repoRoot, join(abiDir, name)))
+      : [];
+
+    if (stale.length === 0 && missing.length === 0 && unexpected.length === 0) {
+      process.stdout.write(
+        `Verified ${String(artifacts.length)} generated ABI artifacts in isolated check.\n`,
+      );
+      return;
+    }
+
+    const lines = [];
+    for (const item of stale) {
+      lines.push(`stale: ${item.outputPath} (sources: ${item.sourcePaths.join(", ")})`);
+    }
+    for (const item of missing) {
+      lines.push(`missing: ${item.outputPath} (sources: ${item.sourcePaths.join(", ")})`);
+    }
+    for (const path of unexpected) {
+      lines.push(`unexpected: ${path} (sources: none; not produced by generator)`);
+    }
+
+    process.stderr.write("Generated contract interface artifacts are out of date:\n");
+    for (const line of lines) {
+      process.stderr.write(`  - ${line}\n`);
+    }
+    process.stderr.write(
+      "\nRegenerate with `cd evm && forge build && cd ../packages/protocol && npm run gen`.\n",
+    );
+
+    const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+    if (summaryPath) {
+      const summary = [
+        "### Stale generated contract interface artifacts",
+        "",
+        ...lines.map((line) => `- \`${line}\``),
+        "",
+        "Run `forge build` in `evm`, then `npm run gen` in `packages/protocol`, and commit the result.",
+        "",
+      ].join("\n");
+      writeFileSync(summaryPath, summary, { flag: "a" });
+    }
+    process.exitCode = 1;
+  } finally {
+    rmSync(isolatedDir, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  const { check, outDir } = parseArgs(process.argv.slice(2));
+  if (check) {
+    await runIsolatedCheck();
+    return;
+  }
+
+  const { artifacts, errorNames, selectors, loaded, supportAbis } = await generateAll(outDir);
+  const written = artifacts.map((a) => a.filename);
 
   // Anything left over is a module from an earlier run whose target has since been removed. Say
   // so rather than deleting it, because a stray file is a two second fix and a script that
   // deletes things in src is a bad habit to install.
   const expected = new Set(written);
-  const stale = readdirSync(abiDir).filter((name) => name.endsWith(".ts") && !expected.has(name));
+  const stale = readdirSync(outDir).filter((name) => name.endsWith(".ts") && !expected.has(name));
 
   process.stdout.write(
-    `wrote ${String(written.length)} modules to src/abi: ${written.join(", ")}\n`,
+    `wrote ${String(written.length)} modules to ${outDir}: ${written.join(", ")}\n`,
   );
   process.stdout.write(
     `${String(errorNames.length)} declared errors, ${String(selectors.length)} distinct selectors across ${String(loaded.length + supportAbis.length)} artifacts\n`,
   );
   if (stale.length > 0) {
-    process.stdout.write(`note: src/abi holds files this run did not write: ${stale.join(", ")}\n`);
+    process.stdout.write(`note: ${outDir} holds files this run did not write: ${stale.join(", ")}\n`);
   }
 }
 
