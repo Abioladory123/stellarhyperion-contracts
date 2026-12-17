@@ -146,6 +146,65 @@ contract RouterQuoteTest is Fixture {
         _refused(QuoteBlocker.RouteDisabled, RouteKind.Cctp, address(usdc), AMOUNT, G_ADDR, 7);
     }
 
+    function test_disabled_route_with_independent_token_does_not_fallback_to_other_route() public {
+        _enableRoute(RouteKind.Cctp, false);
+
+        RouteQuote memory fallbackCheck = router.quote(
+            RouteKind.Cctp, address(usdc), AMOUNT, _dest(G_ADDR), STELLAR_DECIMALS
+        );
+        assertFalse(fallbackCheck.available);
+        assertEq(uint8(fallbackCheck.route), uint8(RouteKind.Cctp));
+        assertEq(uint8(fallbackCheck.reason), uint8(QuoteBlocker.RouteDisabled));
+        assertEq(fallbackCheck.fee, 0);
+        assertEq(fallbackCheck.netAmount, 0);
+        assertEq(fallbackCheck.destinationAmount, 0);
+        assertEq(fallbackCheck.grossAmount, AMOUNT);
+
+        RouteQuoteV2 memory v2 = router.quoteV2(
+            RouteKind.Cctp, address(usdc), AMOUNT, _dest(G_ADDR), STELLAR_DECIMALS
+        );
+        assertFalse(v2.quote.available);
+        assertEq(uint8(v2.quote.route), uint8(RouteKind.Cctp));
+        assertEq(uint8(v2.quote.reason), uint8(QuoteBlocker.RouteDisabled));
+
+        RouteQuote[] memory allQuotes =
+            router.quoteAll(address(usdc), AMOUNT, _dest(G_ADDR), STELLAR_DECIMALS);
+        assertFalse(allQuotes[uint8(RouteKind.Cctp)].available);
+        assertEq(uint8(allQuotes[uint8(RouteKind.Cctp)].route), uint8(RouteKind.Cctp));
+        assertEq(uint8(allQuotes[uint8(RouteKind.Cctp)].reason), uint8(QuoteBlocker.RouteDisabled));
+        assertTrue(allQuotes[uint8(RouteKind.AxelarIts)].available);
+    }
+
+    function test_disabled_network_with_independent_token_does_not_fallback_to_other_route() public {
+        string memory disabledChain = "stellar-disabled";
+        itsRail.setSupported(disabledChain, true);
+        Destination memory dest = Destination({
+            chain: disabledChain,
+            strkey: G_ADDR,
+            mappingRevision: 1,
+            remoteDecimals: STELLAR_DECIMALS
+        });
+
+        RouteQuote memory q =
+            router.quote(RouteKind.Cctp, address(usdc), AMOUNT, dest, STELLAR_DECIMALS);
+        assertFalse(q.available);
+        assertEq(uint8(q.route), uint8(RouteKind.Cctp));
+        assertEq(uint8(q.reason), uint8(QuoteBlocker.ChainNotSupported));
+        assertEq(q.netAmount, 0);
+        assertEq(q.destinationAmount, 0);
+
+        RouteQuoteV2 memory v2 =
+            router.quoteV2(RouteKind.Cctp, address(usdc), AMOUNT, dest, STELLAR_DECIMALS);
+        assertFalse(v2.quote.available);
+        assertEq(uint8(v2.quote.route), uint8(RouteKind.Cctp));
+        assertEq(uint8(v2.quote.reason), uint8(QuoteBlocker.ChainNotSupported));
+
+        RouteQuote memory itsQuote =
+            router.quote(RouteKind.AxelarIts, address(usdc), AMOUNT, dest, STELLAR_DECIMALS);
+        assertTrue(itsQuote.available);
+        assertEq(uint8(itsQuote.route), uint8(RouteKind.AxelarIts));
+    }
+
     function test_blocker_adapter_not_set() public {
         // Needs a router the fixture has not finished wiring, because `SetAdapter` refuses the
         // zero address on the way in and there is no path back to unset. The route is turned on

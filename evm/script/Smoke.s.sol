@@ -12,6 +12,7 @@ import {Destination, OutboundRequest, RouteKind, RouteQuote} from "../src/Hyperi
 import {CctpAdapter} from "../src/adapters/CctpAdapter.sol";
 
 import {DeployConfig} from "./DeployConfig.sol";
+import {RehearsalSummary} from "./RehearsalSummary.sol";
 
 /// @title Send one transfer through a fresh deployment and read back what the rail was told
 /// @author dotmantissa
@@ -58,6 +59,7 @@ contract Smoke is DeployConfig {
 
         _send(ctx, quote);
         _inspect(ctx, quote);
+        _printSignedRehearsal(ctx, quote);
     }
 
     function _load() private view returns (Ctx memory ctx) {
@@ -98,6 +100,7 @@ contract Smoke is DeployConfig {
         console.log("");
         console.log("quote available     ", quote.available);
         console.log("  fee               ", quote.fee);
+        console.log(" ", RehearsalSummary.formatTokenFee(vm, quote.fee));
         console.log("  net               ", quote.netAmount);
         console.log("  gross             ", quote.grossAmount);
         console.log("  lands as          ", quote.destinationAmount);
@@ -150,6 +153,21 @@ contract Smoke is DeployConfig {
 
         console.log("");
         console.log("The hook names the account that asked for the money. Deployment is routable.");
+    }
+
+    function _printSignedRehearsal(Ctx memory ctx, RouteQuote memory quote) private view {
+        uint256 localSignedGasBudgetWei = 0.01 ether;
+        RehearsalSummary.printSignedTransferSummary(
+            vm,
+            RehearsalSummary.SignedTransferExample({
+                label: "local-cctp-signed-transfer",
+                nativeGasBudgetWei: localSignedGasBudgetWei,
+                tokenFeeRawUnits: quote.fee,
+                feeToken: address(ctx.token),
+                transferAmountRawUnits: ctx.amount,
+                transferToken: address(ctx.token)
+            })
+        );
     }
 
     function _printBurn(MockTokenMessenger.Burn memory burn) private pure {
