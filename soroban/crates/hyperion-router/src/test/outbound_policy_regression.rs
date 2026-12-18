@@ -13,8 +13,10 @@ use crate::{
 use hyperion_core::{FlowWindow, HyperionError, RouteKind, DEFAULT_FLOW_WINDOW_LEDGERS};
 use soroban_sdk::{
     contract, contractimpl, contracttype,
-    testutils::{Address as _, Ledger},
-    token, Address, BytesN, Env, String, Symbol, Vec,
+    testutils::{Address as _, Events as _, Ledger},
+    token,
+    xdr::{ContractEventBody, ScAddress, ScVal},
+    Address, BytesN, Env, String, Symbol, Vec,
 };
 
 const REQUESTED: i128 = 1_000_000_019;
@@ -566,4 +568,106 @@ fn late_paid_provider_failure_restores_all_balances_records_nonces_and_both_flow
     assert_eq!(after.windows.0.unwrap().consumed, NET * 2);
     assert_eq!(after.windows.1.unwrap().consumed, NET);
     assert_eq!(after.windows.2.unwrap().consumed, NET);
+}
+
+fn event_i128(value: &ScVal) -> Option<i128> {
+    match value {
+        ScVal::I128(parts) => Some((i128::from(parts.hi) << 64) | i128::from(parts.lo)),
+        _ => None,
+    }
+}
+
+fn event_map_value<'a>(value: &'a ScVal, key: &str) -> Option<&'a ScVal> {
+    let ScVal::Map(Some(map)) = value else {
+        return None;
+    };
+    map.0.iter().find_map(|entry| match &entry.key {
+        ScVal::Symbol(symbol) if matches!(symbol.to_utf8_string(), Ok(name) if name == key) => {
+            Some(&entry.val)
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn zero_protocol_fee_still_pays_provider_cost_without_a_treasury_transfer() {
+    let p = PaidWorld::new();
+    p.world.run_action(AdminAction::SetFeeBps(0));
+
+    let request = p.request("ethereum", 0x11);
+    assert_eq!(
+        p.router()
+            .bridge_out_with_gas(&p.world.user, &request, &GAS),
+        1
+    );
+
+    // Read the events before any other call replaces them. The provider cost is a real
+    // transfer to the provider, while the zero protocol fee must not invent a transfer
+    // to the treasury.
+    let all = p.world.env.events().all();
+    let mut treasury_transfers = 0;
+    let mut provider_gas_transfers = 0;
+    let mut bridge_out = None;
+    for event in all.events() {
+        let Some(contract) = &event.contract_id else {
+            continue;
+        };
+        let ContractEventBody::V0(body) = &event.body;
+        let is_transfer = matches!(
+            body.topics.first(),
+            Some(ScVal::Symbol(symbol)) if matches!(symbol.to_utf8_string(), Ok(name) if name == "transfer")
+        );
+        if is_transfer
+            && body
+                .topics
+                .iter()
+                .any(|topic| *topic == ScVal::Address(ScAddress::from(&p.world.treasury)))
+        {
+            treasury_transfers += 1;
+        }
+        if is_transfer
+            && ScAddress::Contract(contract.clone()) == ScAddress::from(&p.gas_token)
+            && body
+                .topics
+                .iter()
+                .any(|topic| *topic == ScVal::Address(ScAddress::from(&p.provider)))
+        {
+            provider_gas_transfers += 1;
+        }
+        if ScAddress::Contract(contract.clone()) == ScAddress::from(&p.world.router_id)
+            && matches!(
+                body.topics.get(1),
+                Some(ScVal::Symbol(symbol)) if matches!(symbol.to_utf8_string(), Ok(name) if name == "out")
+            )
+        {
+            let transfer = event_map_value(&body.data, "transfer").expect("BridgeOut transfer");
+            bridge_out = Some((
+                event_map_value(transfer, "fee").and_then(event_i128),
+                event_map_value(transfer, "gross_amount").and_then(event_i128),
+                event_map_value(transfer, "net_amount").and_then(event_i128),
+            ));
+        }
+    }
+    assert_eq!(treasury_transfers, 0);
+    assert_eq!(provider_gas_transfers, 1);
+    // With no fee taken out, the floored request crosses in full.
+    assert_eq!(bridge_out, Some((Some(0), Some(DEBIT), Some(DEBIT))));
+
+    // Balances say the same thing: treasury stays at zero in both assets, the provider
+    // holds the full net amount plus the separate gas cost, and the router keeps nothing.
+    let state = p.snapshot();
+    assert_eq!(
+        state.balances,
+        std::vec![FUNDING - DEBIT, 0, 0, 0, DEBIT, FUNDING - GAS, 0, 0, 0, GAS,]
+    );
+    assert_eq!(state.nonce, 1);
+    assert_eq!(state.records.len(), 1);
+    let record = state.records.get(0).unwrap();
+    assert_eq!((record.amount, record.gas, record.nonce), (DEBIT, GAS, 1));
+
+    let transfer = p.router().get_transfer(&1);
+    assert_eq!(
+        (transfer.gross_amount, transfer.fee, transfer.net_amount),
+        (DEBIT, 0, DEBIT)
+    );
 }
