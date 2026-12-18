@@ -1,0 +1,10 @@
+{
+  "schema": "hyperion.claim-maintenance-manifest",
+  "version": 1,
+  "deployment": "local-fixture",
+  "fixtureLedger": 100000,
+  "inspect": [
+    { "keyClass": "Claim", "ids": [1, 2, 3] },
+    { "keyClass": "ClaimProvenance", "ids": [2, 3] }
+  ]
+}
