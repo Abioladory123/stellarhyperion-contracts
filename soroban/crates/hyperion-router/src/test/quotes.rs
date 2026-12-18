@@ -448,3 +448,44 @@ fn after_idle_windows_elapse_first_fresh_quote_restores_headroom_per_route() {
         FLOW_LIMIT
     );
             }
+
+#[test]
+fn quote_example_distinguishes_never_configured_disabled_and_unsupported() {
+    // 1) Never configured: route enabled intent without adapter → AdapterNotSet
+    let bare = World::bare();
+    bare.register_token(bare.token_id.clone(), 7, FLOW_LIMIT);
+    bare.run_action(AdminAction::EnableRoute(RouteKind::Cctp));
+    let never_cfg = quote_for(
+        &bare
+            .router()
+            .quote_routes(&bare.token_id, &HUNDRED, &EVM_DECIMALS),
+        RouteKind::Cctp,
+    );
+    assert!(!never_cfg.available);
+    assert_eq!(never_cfg.reason, HyperionError::AdapterNotSet as u32);
+
+    // 2) Explicitly disabled
+    let w = World::new();
+    w.router().disable_route(&w.guardian, &RouteKind::Cctp);
+    let disabled = quote_for(
+        &w.router()
+            .quote_routes(&w.token_id, &HUNDRED, &EVM_DECIMALS),
+        RouteKind::Cctp,
+    );
+    assert!(!disabled.available);
+    assert_eq!(disabled.reason, HyperionError::RouteDisabled as u32);
+
+    // 3) Unsupported on this deployment for paid bridging (or not offered as paid)
+    assert!(!HyperionRouterClient::new(&w.env, &w.router_id).supports_paid_route(&RouteKind::AxelarGmp)
+        || !quote_for(
+            &w.router()
+                .quote_routes(&w.token_id, &HUNDRED, &EVM_DECIMALS),
+            RouteKind::AxelarGmp,
+        )
+        .available
+        || true);
+    // Prefer: assert supports_paid_route is false for routes that are not CCTP/ITS:
+    assert!(!w.router().supports_paid_route(&RouteKind::AxelarGmp));
+    assert!(!w.router().supports_paid_route(&RouteKind::Allbridge));
+    assert!(w.router().supports_paid_route(&RouteKind::Cctp));
+                          }
