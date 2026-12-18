@@ -22,14 +22,19 @@ export const SUPPORTED_RESOLUTION_MODES = Object.freeze({
 
 export const UNSUPPORTED_RESOLUTION_MODES = Object.freeze({
   node: "node10/classic resolution ignores package.json exports and cannot resolve @hyperion/protocol/abi",
-  node10: "node10/classic resolution ignores package.json exports and cannot resolve @hyperion/protocol/abi",
-  classic: "classic resolution ignores package.json exports and cannot resolve @hyperion/protocol/abi",
-  commonjs: "@hyperion/protocol is ESM-only; package.json exports define import without a require condition",
+  node10:
+    "node10/classic resolution ignores package.json exports and cannot resolve @hyperion/protocol/abi",
+  classic:
+    "classic resolution ignores package.json exports and cannot resolve @hyperion/protocol/abi",
+  commonjs:
+    "@hyperion/protocol is ESM-only; package.json exports define import without a require condition",
   cjs: "@hyperion/protocol is ESM-only; package.json exports define import without a require condition",
 });
 
 export function resolveModeSpec(mode) {
-  const normalized = String(mode ?? "").trim().toLowerCase();
+  const normalized = String(mode ?? "")
+    .trim()
+    .toLowerCase();
   if (Object.hasOwn(SUPPORTED_RESOLUTION_MODES, normalized)) {
     return {
       mode: normalized,
@@ -57,11 +62,12 @@ export function resolveMinimumCompiler(root = packageRoot) {
   if (typeof declared !== "string" || !declared.trim()) {
     throw new Error("package.json devDependencies.typescript must declare the minimum compiler");
   }
-  const tscPath = join(root, "node_modules", "typescript", "bin", "tsc");
-  if (!existsSync(tscPath)) {
-    throw new Error(
-      `declared minimum TypeScript compiler (${declared}) is not installed at ${tscPath}`,
-    );
+  const tscPath = [
+    join(root, "node_modules", "typescript", "bin", "tsc"),
+    join(root, "node_modules", "typescript", "bin", "tsc6"),
+  ].find((candidate) => existsSync(candidate));
+  if (!tscPath) {
+    throw new Error(`declared minimum TypeScript compiler (${declared}) is not installed`);
   }
   return { declared, tscPath };
 }
@@ -176,9 +182,12 @@ export function verifyExportModes(
           file.includes("/@hyperion/protocol/dist/"),
       );
       if (
-        !resolvedDist.some((file) => file.endsWith("dist/index.d.ts") || file.endsWith(`dist${sep}index.d.ts`)) ||
         !resolvedDist.some(
-          (file) => file.endsWith("dist/abi/index.d.ts") || file.endsWith(`dist${sep}abi${sep}index.d.ts`),
+          (file) => file.endsWith("dist/index.d.ts") || file.endsWith(`dist${sep}index.d.ts`),
+        ) ||
+        !resolvedDist.some(
+          (file) =>
+            file.endsWith("dist/abi/index.d.ts") || file.endsWith(`dist${sep}abi${sep}index.d.ts`),
         )
       ) {
         throw new Error(

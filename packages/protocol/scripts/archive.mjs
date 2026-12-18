@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 
 export const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024;
 const MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
@@ -307,6 +308,43 @@ export function parsePackageArchive(input) {
   return files;
 }
 
+export function inspectPackageArchive(input) {
+  const files = parsePackageArchive(input);
+  const tar = gunzipSync(input, { maxOutputLength: MAX_UNCOMPRESSED_BYTES });
+  const inventory = [...files.entries()].map(([path, content]) => ({
+    path,
+    size: content.length,
+    sha256: sha256(content),
+  }));
+  return {
+    archiveSha256: sha256(input),
+    tarSha256: sha256(tar),
+    inventory,
+    files,
+  };
+}
+
+export function compareArchiveReproducibility(leftInput, rightInput) {
+  const left = inspectPackageArchive(leftInput);
+  const right = inspectPackageArchive(rightInput);
+  const differences = comparePackageFiles(right.files, left.files);
+  const semanticContentMatch =
+    differences.changed.length === 0 &&
+    differences.missing.length === 0 &&
+    differences.extra.length === 0;
+  return {
+    leftArchiveSha256: left.archiveSha256,
+    rightArchiveSha256: right.archiveSha256,
+    archiveHashMatch: left.archiveSha256 === right.archiveSha256,
+    leftTarSha256: left.tarSha256,
+    rightTarSha256: right.tarSha256,
+    uncompressedInventoryMatch: JSON.stringify(left.inventory) === JSON.stringify(right.inventory),
+    semanticContentMatch,
+    inventory: left.inventory,
+    differences,
+  };
+}
+
 export function comparePackageFiles(actual, expected) {
   const changed = [];
   const missing = [];
@@ -426,7 +464,7 @@ export function verifyConsumerTypes(files, tscBinPath = DEFAULT_TSC_BIN) {
     writeFileSync(
       join(entry, "positive.ts"),
       [
-        'import {',
+        "import {",
         "  RouteKind,",
         "  ROUTE_META,",
         "  applyFee,",
@@ -452,7 +490,7 @@ export function verifyConsumerTypes(files, tscBinPath = DEFAULT_TSC_BIN) {
       [
         'import { RouteKind, applyFee, type RouteMeta } from "@hyperion/protocol";',
         "",
-        "const route: RouteMeta[\"kind\"] = RouteKind.Cctp;",
+        'const route: RouteMeta["kind"] = RouteKind.Cctp;',
         "const invalid = applyFee(10_000_000, 30);",
         "void route;",
         "void invalid;",
@@ -460,13 +498,6 @@ export function verifyConsumerTypes(files, tscBinPath = DEFAULT_TSC_BIN) {
       ].join("\n"),
       { flag: "wx", mode: 0o644 },
     );
-
-    const positive = runConsumerTsc(tscBin, entry, "tsconfig.positive.json");
-    if (!positive.ok) {
-      throw new Error(
-        `positive consumer typecheck failed: ${positive.output || positive.message}`,
-      );
-    }
 
     const negative = runConsumerTsc(tscBin, entry, "tsconfig.negative.json");
     if (negative.ok) {
@@ -478,6 +509,11 @@ export function verifyConsumerTypes(files, tscBinPath = DEFAULT_TSC_BIN) {
       throw new Error(
         `negative consumer typecheck failed for an unexpected reason: ${negative.output || negative.message}`,
       );
+    }
+
+    const positive = runConsumerTsc(tscBin, entry, "tsconfig.positive.json");
+    if (!positive.ok) {
+      throw new Error(`positive consumer typecheck failed: ${positive.output || positive.message}`);
     }
   } finally {
     rmSync(temporary, { recursive: true, force: true });

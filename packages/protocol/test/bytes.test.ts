@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ByteConversionError,
   asciiToBytes,
   asciiToBytesLength,
   bigIntToBytes,
@@ -12,9 +13,18 @@ import {
   formatGroupedHex,
   fromHex,
   fromHexLength,
+  isByteConversionError,
   slice,
   toHex,
   toHexLength,
+  tryAsciiToBytes,
+  tryBigIntToBytes,
+  tryBigIntToBytesLength,
+  tryFormatGroupedHex,
+  tryFromHex,
+  tryFromHexLength,
+  trySlice,
+  tryToHexLength,
 } from "../src/bytes.js";
 
 describe("hex", () => {
@@ -207,9 +217,112 @@ describe("bigIntToBytes width validation (Issue #337)", () => {
 
   it("rejects negative, fractional, non-finite, and unsafe byte widths before allocation", async () => {
     const { bigIntToBytes } = await import("../src/bytes.js");
-    for (const width of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+    for (const width of [
+      -1,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+    ]) {
       expect(() => bigIntToBytes(0n, width)).toThrow(RangeError);
       expect(() => bigIntToBytes(0n, width)).toThrow(/non-negative safe integer/);
     }
+  });
+});
+
+describe("typed byte conversion results (Issue #342)", () => {
+  it("returns success values that match the throwing functions", () => {
+    expect(tryFromHex("0xAbCd")).toEqual({ ok: true, value: new Uint8Array([0xab, 0xcd]) });
+    expect(tryFromHexLength("0x0123abff")).toEqual({ ok: true, value: 4 });
+    expect(tryToHexLength(4)).toEqual({ ok: true, value: 10 });
+    expect(tryBigIntToBytes(0xdeadbeefn, 4)).toEqual({
+      ok: true,
+      value: new Uint8Array([0xde, 0xad, 0xbe, 0xef]),
+    });
+    expect(tryBigIntToBytesLength(0xdeadbeefn, 4)).toEqual({ ok: true, value: 4 });
+    expect(tryAsciiToBytes("GA5ZYIIV")).toEqual({
+      ok: true,
+      value: asciiToBytes("GA5ZYIIV"),
+    });
+    expect(tryFormatGroupedHex(new Uint8Array([0xde, 0xad]))).toEqual({
+      ok: true,
+      value: "0xdead",
+    });
+    expect(trySlice(new Uint8Array([1, 2, 3]), 1, 3)).toEqual({
+      ok: true,
+      value: new Uint8Array([2, 3]),
+    });
+  });
+
+  it("narrows spelling, length and overflow failures by code instead of message text", () => {
+    const odd = tryFromHex("0xabc");
+    expect(odd.ok).toBe(false);
+    if (!odd.ok) {
+      expect(odd.error).toBeInstanceOf(ByteConversionError);
+      expect(odd.error).toBeInstanceOf(RangeError);
+      expect(odd.error.code).toBe("oddLength");
+      expect(isByteConversionError(odd.error)).toBe(true);
+    }
+
+    const spelling = tryFromHex("0xzz");
+    expect(spelling.ok).toBe(false);
+    if (!spelling.ok) expect(spelling.error.code).toBe("invalidHex");
+
+    const partialSpelling = tryFromHex("0x0g");
+    expect(partialSpelling.ok).toBe(false);
+    if (!partialSpelling.ok) expect(partialSpelling.error.code).toBe("invalidHex");
+
+    const partialLength = tryFromHexLength("0x0g");
+    expect(partialLength.ok).toBe(false);
+    if (!partialLength.ok) expect(partialLength.error.code).toBe("invalidHex");
+
+    const overBudget = tryFromHex("0x0102", 1);
+    expect(overBudget.ok).toBe(false);
+    if (!overBudget.ok) expect(overBudget.error.code).toBe("limitExceeded");
+
+    const badLimit = tryFromHex("0x0102", -1);
+    expect(badLimit.ok).toBe(false);
+    if (!badLimit.ok) expect(badLimit.error.code).toBe("invalidLimit");
+
+    const overflowingLength = tryToHexLength(Number.MAX_SAFE_INTEGER);
+    expect(overflowingLength.ok).toBe(false);
+    if (!overflowingLength.ok) expect(overflowingLength.error.code).toBe("lengthOverflow");
+
+    const badWidth = tryBigIntToBytes(1n, 1.5);
+    expect(badWidth.ok).toBe(false);
+    if (!badWidth.ok) expect(badWidth.error.code).toBe("invalidWidth");
+
+    const negative = tryBigIntToBytes(-1n, 4);
+    expect(negative.ok).toBe(false);
+    if (!negative.ok) expect(negative.error.code).toBe("negativeValue");
+
+    const overflow = tryBigIntToBytesLength(256n, 1);
+    expect(overflow.ok).toBe(false);
+    if (!overflow.ok) expect(overflow.error.code).toBe("overflow");
+
+    const notAscii = tryAsciiToBytes("café");
+    expect(notAscii.ok).toBe(false);
+    if (!notAscii.ok) expect(notAscii.error.code).toBe("notAscii");
+
+    const badSlice = trySlice(new Uint8Array([1, 2]), 0, 5);
+    expect(badSlice.ok).toBe(false);
+    if (!badSlice.ok) expect(badSlice.error.code).toBe("sliceOutOfBounds");
+  });
+
+  it("keeps the existing throwing functions throw-compatible", () => {
+    for (const run of [
+      () => fromHex("0xabc"),
+      () => fromHex("0xzz"),
+      () => fromHex("0x0102", 1),
+      () => bigIntToBytes(256n, 1),
+      () => asciiToBytes("café"),
+      () => slice(new Uint8Array([1, 2]), 0, 5),
+    ]) {
+      expect(run).toThrow(RangeError);
+      expect(run).toThrow(ByteConversionError);
+    }
+    expect(() => fromHex("0xabc")).toThrow("hex needs an even number of digits, got 3");
+    expect(() => bigIntToBytes(256n, 1)).toThrow("256 does not fit in 1 bytes");
   });
 });

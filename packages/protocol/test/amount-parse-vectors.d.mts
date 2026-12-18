@@ -1,6 +1,9 @@
+export type AmountParseInputResult =
+  { readonly status: "incomplete" } | { readonly status: "valid"; readonly amount: bigint };
+
 export interface AmountParseApi {
   readonly parseUnits: (...args: unknown[]) => bigint;
-  readonly parseAmountInput: (...args: unknown[]) => bigint;
+  readonly parseAmountInput: (...args: unknown[]) => AmountParseInputResult;
   readonly parseSerializedAmount: (...args: unknown[]) => { readonly baseUnits: bigint };
   readonly compareSerializedAmounts: (...args: unknown[]) => -1 | 0 | 1;
   readonly HyperionProtocolError: new (...args: never[]) => Error & {

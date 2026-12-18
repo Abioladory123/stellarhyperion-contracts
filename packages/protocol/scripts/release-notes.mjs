@@ -121,8 +121,7 @@ export function resolveSafeReleaseNotesOutput(outArg) {
 /** Summarize expected consumer archive updates without publishing or modifying other repos. */
 export function summarizeConsumerArchiveUpdates(options = {}) {
   const pkg =
-    options.packageJson ??
-    JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
+    options.packageJson ?? JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
   const version = options.packageVersion ?? pkg.version;
   const name = options.packageName ?? pkg.name;
   const exportsMap = options.exportsMap ?? pkg.exports ?? {};
@@ -178,7 +177,7 @@ export function generateReleaseNotesSkeleton(options = {}) {
 
   if (!packageExportsChanges) {
     const basePkgRaw = readGitFile(baseRef, "packages/protocol/package.json", root);
-    const baseExports = basePkgRaw ? JSON.parse(basePkgRaw).exports ?? {} : {};
+    const baseExports = basePkgRaw ? (JSON.parse(basePkgRaw).exports ?? {}) : {};
     const headExports = pkg.exports ?? {};
     const allKeys = new Set([...Object.keys(baseExports), ...Object.keys(headExports)]);
     packageExportsChanges = [];
@@ -186,7 +185,11 @@ export function generateReleaseNotesSkeleton(options = {}) {
       const before = JSON.stringify(baseExports[key] ?? null);
       const after = JSON.stringify(headExports[key] ?? null);
       if (before !== after) {
-        packageExportsChanges.push({ subpath: key, before: baseExports[key] ?? null, after: headExports[key] ?? null });
+        packageExportsChanges.push({
+          subpath: key,
+          before: baseExports[key] ?? null,
+          after: headExports[key] ?? null,
+        });
       }
     }
   }

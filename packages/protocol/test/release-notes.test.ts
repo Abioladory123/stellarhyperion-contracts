@@ -18,9 +18,14 @@ describe("offline protocol SDK release notes skeleton", () => {
       removed: ["* from ./legacy.js"],
     });
 
-    const baseReadme = "## Overview\n\n```ts\nimport { formatUnits } from \"@hyperion/protocol\";\n```\n";
+    const baseReadme =
+      '## Overview\n\n```ts\nimport { formatUnits } from "@hyperion/protocol";\n```\n';
     const headReadme = `${baseReadme}\n### Example: ABI compatibility check\n\n\`\`\`ts\nimport { checkAbiCompat } from "@hyperion/protocol";\n\`\`\`\n`;
-    const addedExamples = extractAddedExamples(baseReadme, headReadme, "packages/protocol/README.md");
+    const addedExamples = extractAddedExamples(
+      baseReadme,
+      headReadme,
+      "packages/protocol/README.md",
+    );
     expect(addedExamples).toHaveLength(2);
 
     const archiveUpdates = summarizeConsumerArchiveUpdates({

@@ -452,7 +452,9 @@ async function main() {
     `${String(errorNames.length)} declared errors, ${String(selectors.length)} distinct selectors across ${String(loaded.length + supportAbis.length)} artifacts\n`,
   );
   if (stale.length > 0) {
-    process.stdout.write(`note: ${outDir} holds files this run did not write: ${stale.join(", ")}\n`);
+    process.stdout.write(
+      `note: ${outDir} holds files this run did not write: ${stale.join(", ")}\n`,
+    );
   }
 }
 

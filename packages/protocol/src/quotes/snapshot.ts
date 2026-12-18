@@ -59,6 +59,12 @@ export interface SerializedQuoteSnapshot {
     readonly flowAvailable: string;
     readonly waitsOnAttestation: boolean;
     readonly isCanonical: boolean;
+    readonly precision?: {
+      readonly inputDecimals: number;
+      readonly resultDecimals: number;
+      readonly scale: string;
+      readonly direction: "identity" | "widen" | "narrow";
+    };
   }[];
 }
 
@@ -100,23 +106,51 @@ function encodeSnapshot(snapshot: QuoteSnapshot): string {
     capturedAt: snapshot.capturedAt.toString(),
     amountUnit: snapshot.amountUnit,
     destinationUnit: snapshot.destinationUnit,
-    request: { ...snapshot.request, amount: snapshot.request.amount.toString() },
+    request: {
+      amount: snapshot.request.amount.toString(),
+      strkey: snapshot.request.strkey,
+      destinationDecimals: snapshot.request.destinationDecimals,
+    },
     router: {
-      ...snapshot.router,
+      paused: snapshot.router.paused,
+      feeBps: snapshot.router.feeBps,
+      tokenDecimals: snapshot.router.tokenDecimals,
+      tokenRegistered: snapshot.router.tokenRegistered,
+      tokenEnabled: snapshot.router.tokenEnabled,
+      routeEnabled: snapshot.router.routeEnabled,
+      adapterSet: snapshot.router.adapterSet,
+      chainSupported: snapshot.router.chainSupported,
       flowAvailable: Object.fromEntries(
         Object.entries(snapshot.router.flowAvailable).map(([key, value]) => [
           key,
           value.toString(),
         ]),
       ),
+      ...(snapshot.router.tokenIdentity === undefined
+        ? {}
+        : { tokenIdentity: snapshot.router.tokenIdentity }),
     },
     quotes: snapshot.quotes.map((quote) => ({
-      ...quote,
+      route: quote.route,
+      available: quote.available,
+      reason: quote.reason,
       grossAmount: quote.grossAmount.toString(),
       fee: quote.fee.toString(),
       netAmount: quote.netAmount.toString(),
       destinationAmount: quote.destinationAmount.toString(),
       flowAvailable: quote.flowAvailable.toString(),
+      waitsOnAttestation: quote.waitsOnAttestation,
+      isCanonical: quote.isCanonical,
+      ...(quote.precision === undefined
+        ? {}
+        : {
+            precision: {
+              inputDecimals: quote.precision.inputDecimals,
+              resultDecimals: quote.precision.resultDecimals,
+              scale: quote.precision.scale.toString(),
+              direction: quote.precision.direction,
+            },
+          }),
     })),
   });
 }
@@ -221,7 +255,7 @@ export function parseQuoteSnapshot(
     const available = boolean(item.available, `${path}.available`);
     if (available !== (reason === QuoteBlocker.None))
       throw new TypeError(`${path}.reason contradicts availability`);
-    return {
+    const base: RouteQuote = {
       route: kind,
       available,
       reason,
@@ -232,6 +266,28 @@ export function parseQuoteSnapshot(
       flowAvailable: decimal(item.flowAvailable, `${path}.flowAvailable`),
       waitsOnAttestation: boolean(item.waitsOnAttestation, `${path}.waitsOnAttestation`),
       isCanonical: boolean(item.isCanonical, `${path}.isCanonical`),
+    };
+    if (item.precision === undefined) return base;
+    const precision = object(item.precision, `${path}.precision`);
+    const direction = precision.direction;
+    if (direction !== "identity" && direction !== "widen" && direction !== "narrow")
+      throw new TypeError(`${path}.precision.direction is invalid`);
+    return {
+      ...base,
+      precision: {
+        inputDecimals: boundedNumber(
+          precision.inputDecimals,
+          MAX_DECIMALS,
+          `${path}.precision.inputDecimals`,
+        ),
+        resultDecimals: boundedNumber(
+          precision.resultDecimals,
+          MAX_DECIMALS,
+          `${path}.precision.resultDecimals`,
+        ),
+        scale: decimal(precision.scale, `${path}.precision.scale`),
+        direction,
+      },
     };
   });
   return {
