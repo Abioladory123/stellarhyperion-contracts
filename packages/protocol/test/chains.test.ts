@@ -22,6 +22,30 @@ import {
 } from "../src/chains.js";
 import { C_ADDR, G_ADDR } from "./fixtures.js";
 
+const DISABLED_AVALANCHE_FIXTURE = {
+  key: "avalanche",
+  family: "evm",
+  explorer: {
+    name: "Snowtrace",
+    baseUrl: "https://snowtrace.io",
+    txPath: "/tx/{value}",
+    addressPath: "/address/{value}",
+    contractPath: null,
+  },
+} as const;
+
+const DISABLED_STELLAR_FUTURENET_FIXTURE = {
+  key: "stellar-futurenet",
+  family: "stellar",
+  explorer: {
+    name: "Stellar Expert",
+    baseUrl: "https://stellar.expert/explorer/futurenet",
+    txPath: "/tx/{value}",
+    addressPath: "/account/{value}",
+    contractPath: "/contract/{value}",
+  },
+} as const;
+
 /** Narrow to an EVM chain, so a test can read a field only that family has. */
 function evm(key: Parameters<typeof chain>[0]) {
   const entry = chain(key);
@@ -210,6 +234,25 @@ describe("explorer links", () => {
       const url = txUrl(chain(key), "deadbeef");
       expect(url.slice("https://".length)).not.toContain("//");
     }
+  });
+
+  it("formats known but disabled chain fixtures without enabling them", () => {
+    expect(CCTP_DOMAIN_NAMES[1]).toBe("Avalanche");
+    for (const fixture of [DISABLED_AVALANCHE_FIXTURE, DISABLED_STELLAR_FUTURENET_FIXTURE]) {
+      expect(isChainKey(fixture.key)).toBe(false);
+      expect(chainByKey(fixture.key)).toBeNull();
+    }
+
+    expect(txUrl(DISABLED_AVALANCHE_FIXTURE, "0xabc")).toBe("https://snowtrace.io/tx/0xabc");
+    expect(
+      addressUrl(DISABLED_AVALANCHE_FIXTURE, "0x0000000000000000000000000000000000000001"),
+    ).toBe("https://snowtrace.io/address/0x0000000000000000000000000000000000000001");
+    expect(addressUrl(DISABLED_STELLAR_FUTURENET_FIXTURE, C_ADDR)).toBe(
+      "https://stellar.expert/explorer/futurenet/contract/" + C_ADDR,
+    );
+    expect(addressUrl(DISABLED_STELLAR_FUTURENET_FIXTURE, G_ADDR)).toBe(
+      "https://stellar.expert/explorer/futurenet/account/" + G_ADDR,
+    );
   });
 });
 
