@@ -31,3 +31,4 @@ mod approval;
 mod capabilities;
 mod rehearsal;
 mod rotation;
+mod unmapped_domain;
