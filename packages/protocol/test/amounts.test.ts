@@ -209,10 +209,24 @@ describe("parsing, strictly", () => {
 
 describe("parsing what somebody typed or pasted", () => {
   it("tidies whitespace and the separators a copied figure arrives with", () => {
-    expect(parseAmountInput("  1.5  ", 7)).toBe(15_000_000n);
-    expect(parseAmountInput("1 234", 7)).toBe(12_340_000_000n);
-    expect(parseAmountInput("1_234", 7)).toBe(12_340_000_000n);
-    expect(parseAmountInput("1'234", 7)).toBe(12_340_000_000n);
+    expect(parseAmountInput("  1.5  ", 7)).toEqual({ status: "valid", amount: 15_000_000n });
+    expect(parseAmountInput("1 234", 7)).toEqual({ status: "valid", amount: 12_340_000_000n });
+    expect(parseAmountInput("1_234", 7)).toEqual({ status: "valid", amount: 12_340_000_000n });
+    expect(parseAmountInput("1'234", 7)).toEqual({ status: "valid", amount: 12_340_000_000n });
+  });
+
+  it("keeps empty and trailing-separator edits incomplete without rounding", () => {
+    const editingSequence = ["", "1", "1.", "1.0", "1.0000000"];
+    const results = editingSequence.map((draft) => parseAmountInput(draft, 7));
+
+    expect(results).toEqual([
+      { status: "incomplete" },
+      { status: "valid", amount: 10_000_000n },
+      { status: "incomplete" },
+      { status: "valid", amount: 10_000_000n },
+      { status: "valid", amount: 10_000_000n },
+    ]);
+    expect(() => parseAmountInput("1.00000009", 7)).toThrow(/AmountNotRepresentable/);
   });
 
   it("refuses to guess what a comma meant", () => {
@@ -222,7 +236,7 @@ describe("parsing what somebody typed or pasted", () => {
   });
 
   it("still refuses outright nonsense", () => {
-    expect(() => parseAmountInput("   ", 7)).toThrow(/InvalidAmount/);
+    expect(parseAmountInput("   ", 7)).toEqual({ status: "incomplete" });
     expect(() => parseAmountInput("one", 7)).toThrow(/InvalidAmount/);
   });
 });
