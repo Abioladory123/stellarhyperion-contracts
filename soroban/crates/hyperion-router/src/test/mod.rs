@@ -57,3 +57,4 @@ impl ProviderFaultFixture {
 }
 
 mod outbound_policy_regression;
+mod claim_aggregate;

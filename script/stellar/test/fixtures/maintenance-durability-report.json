@@ -1,0 +1,7 @@
+{
+  "entries": [
+    { "key": "Claim(1)", "durability": "persistent" },
+    { "key": "ReplayGuard(1)", "durability": "temporary" },
+    { "key": "ContractInstance", "durability": "instance" }
+  ]
+}
