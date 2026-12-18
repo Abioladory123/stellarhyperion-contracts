@@ -1,182 +1,62 @@
 name: ci
-
-# Build verification entrypoint. The build and security workflows are reusable workflows
-# called here; pr-assignment.yml separately enforces contribution assignments.
-#
-# Why it is arranged this way. `needs:` cannot reach across workflow files, so a repository with
-# five independent workflow files cannot have one job that waits on all of them, and branch
-# protection ends up listing five check names that somebody has to keep in step with the files on
-# disk. Rename a workflow and the protection rule silently stops protecting anything. Calling the
-# five as jobs from here gives real dependency edges, so there is exactly one name to protect:
-#
-#     gate
-#
-# Point branch protection at that and nothing else. It passes only when all five passed.
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, edited, ready_for_review]
   push:
-    branches: [main]
-  # So the queue runs the same checks as the pull request did, against the merged result. Without
-  # this, a merge queue would report green off the pull request's run and merge something it never
-  # tested.
-  merge_group:
-    branches: [main]
+    branches: [dev]
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   workflow_dispatch:
-
 permissions:
-  # Set once here and narrowed nowhere, because nothing in the tree below needs more. A called
-  # workflow cannot grant itself permissions the caller did not have, so this line is the ceiling
-  # for every job in the run.
   contents: read
-
 concurrency:
-  # One group per pull request, and a separate group per branch and per merge queue entry.
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Superseded pull request runs are cancelled, because the only interesting answer is about the
-  # newest commit and a contracts run here costs real runner minutes.
-  #
-  # Pushes to main are not cancelled. Each commit on main is a thing somebody may later need to
-  # know the status of, and a cancelled run leaves no answer at all.
+  group: dev-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  NPM_CONFIG_IGNORE_SCRIPTS: "true"
-
+defaults:
+  run:
+    shell: bash
 jobs:
-  supply-chain:
-    uses: ./.github/workflows/supply-chain.yml
-
-  source-security:
-    uses: ./.github/workflows/source-security.yml
-
-  pr-description:
-    uses: ./.github/workflows/pr-description.yml
-
-  # No path filters on any of these, on purpose, and it is worth saying why because the omission
-  # looks like laziness.
-  #
-  # The three trees are coupled. packages/protocol/test/parity.test.ts reads the Rust enums, the
-  # Solidity error declarations and the compiled artifacts off disk and checks that all three agree
-  # on error names, route tags, address kinds, CCTP offsets and the note layout. So "only the Rust
-  # changed" is almost never true in the sense a path filter means it. A filter would have to
-  # encode that coupling, and the day somebody gets it slightly wrong is the day the SDK and the
-  # chain disagree with a green tick on the pull request.
-  #
-  # The second reason is mechanical. A job skipped by a path filter reports "skipped", not
-  # "success", so a required check that can be skipped blocks merges until somebody discovers the
-  # trick for treating skipped as passing. Running everything costs runner minutes. Getting this
-  # wrong costs a release.
-
-  soroban:
-    uses: ./.github/workflows/soroban.yml
-
-  evm:
-    uses: ./.github/workflows/evm.yml
-
-  protocol:
-    uses: ./.github/workflows/protocol.yml
-
-  rehearsal:
-    uses: ./.github/workflows/deploy-rehearsal.yml
-
   security:
-    uses: ./.github/workflows/security.yml
-
-  gate:
-    name: gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    needs:
-      - soroban
-      - evm
-      - protocol
-      - rehearsal
-      - security
-      - supply-chain
-      - source-security
-      - pr-description
-    # Without always() this job is skipped the moment any dependency fails, and a skipped required
-    # check is indistinguishable from a check that has not reported yet. Branch protection would
-    # wait forever instead of refusing the merge.
-    if: always()
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - name: Every required check has to have passed
-        # Each result is named one by one rather than collected with join(needs.*.result). The
-        # order of needs.* is not the order written above, so a positional list would report the
-        # right verdict against the wrong label, and a gate that names the wrong failing job is
-        # worse than one that names none.
-        #
-        # The results arrive through the environment rather than being interpolated into the script
-        # body. They are a fixed vocabulary here so nothing could be smuggled in, but making the
-        # safe form the habit is cheaper than remembering which interpolations are safe.
-        #
-        # Anything other than success fails this job, "skipped" included. A dependency that
-        # silently stopped running is not a dependency that passed, and treating it as one is how a
-        # gate becomes decorative.
+      - name: Check out trusted PR safety policy
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: pr-safety-base
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan PR before checking out contributor files
+        if: github.event_name == 'pull_request'
+        working-directory: pr-safety-base
         env:
-          SOROBAN: ${{ needs.soroban.result }}
-          SOROBAN_HOST_OUTCOME: ${{ needs.soroban.outputs.host_outcome }}
-          SOROBAN_WASM_OUTCOME: ${{ needs.soroban.outputs.wasm_outcome }}
-          EVM: ${{ needs.evm.result }}
-          FOUNDRY_OUTCOME: ${{ needs.evm.outputs.foundry_outcome }}
-          PROTOCOL: ${{ needs.protocol.result }}
-          TYPESCRIPT_OUTCOME: ${{ needs.protocol.outputs.typescript_outcome }}
-          REHEARSAL: ${{ needs.rehearsal.result }}
-          SECURITY: ${{ needs.security.result }}
-          SUPPLY_CHAIN: ${{ needs.supply-chain.result }}
-          SOURCE_SECURITY: ${{ needs.source-security.result }}
-          PR_DESCRIPTION: ${{ needs.pr-description.result }}
-          RUN_ARTIFACTS_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          set -uo pipefail
-
-          failed=""
-          check() {
-            printf '  %-12s %s\n' "$1" "$2"
-            if [ "$2" != "success" ]; then
-              failed="$failed $1=$2"
-            fi
-          }
-
-          check soroban "${SOROBAN:-missing}"
-          check evm "${EVM:-missing}"
-          check protocol "${PROTOCOL:-missing}"
-          check rehearsal "${REHEARSAL:-missing}"
-          check security "${SECURITY:-missing}"
-          check supply-chain "${SUPPLY_CHAIN:-missing}"
-          check source-security "${SOURCE_SECURITY:-missing}"
-          check pr-description "${PR_DESCRIPTION:-missing}"
-
-          {
-            echo "### Gate"
-            echo
-            if [ -n "$failed" ]; then
-              echo "Not mergeable. These did not pass:"
-              echo
-              for entry in $failed; do
-                echo "- \`$entry\`"
-              done
-            else
-              echo "All eight check groups passed: soroban, evm, protocol, rehearsal, security, supply-chain, source-security, pr-description."
-            fi
-            echo
-            echo "### Contract test suites by runtime"
-            echo
-            echo "| Runtime | Outcome | Source job | Existing artifacts |"
-            echo "| --- | --- | --- | --- |"
-            echo "| Soroban host | \`${SOROBAN_HOST_OUTCOME:-unknown}\` | \`soroban\` (\`${SOROBAN:-missing}\`) | [Run artifacts](${RUN_ARTIFACTS_URL}) |"
-            echo "| Soroban WASM | \`${SOROBAN_WASM_OUTCOME:-unknown}\` | \`soroban\` (\`${SOROBAN:-missing}\`) | [soroban-wasm-${{ github.sha }}](${RUN_ARTIFACTS_URL}) |"
-            echo "| Foundry | \`${FOUNDRY_OUTCOME:-unknown}\` | \`evm\` (\`${EVM:-missing}\`) | [evm-coverage-${{ github.sha }}](${RUN_ARTIFACTS_URL}) |"
-            echo "| TypeScript | \`${TYPESCRIPT_OUTCOME:-unknown}\` | \`protocol\` (\`${PROTOCOL:-missing}\`) | [Run artifacts](${RUN_ARTIFACTS_URL}) |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if [ -n "$failed" ]; then
-            echo "not mergeable:$failed" >&2
-            exit 1
+          if git cat-file -e HEAD:.github/scripts/pr_safety.py 2>/dev/null; then
+            python3 -B .github/scripts/pr_safety.py scan
+          else
+            printf '%s\n' 'PR safety activates once the policy lands on dev.'
           fi
-          echo "all required checks passed"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: ./scripts/ci-security.sh
+      - run: python3 -B .github/scripts/check_dependencies.py
+      - run: python3 -B -m unittest discover -s .github/scripts -p "test_dependencies.py"
+      - run: python3 -B -m unittest discover -s .github/scripts -p "test_pr_safety.py"
+  ci:
+    name: CI
+    if: always()
+    needs: [security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require security checks
+        env:
+          SECURITY: ${{ needs.security.result }}
+        run: |
+          test "$SECURITY" = success

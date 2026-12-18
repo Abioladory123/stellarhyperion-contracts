@@ -122,6 +122,7 @@ jobs:
           python3 -B -m unittest discover -s .github/scripts -p test_validate_doc_references.py -v
 
       - name: Detect stale generated contract interface artifacts
+        id: abi_parity
         # Regenerate the ABI and error modules into an isolated temporary directory, compare
         # meaningful content against packages/protocol/src/abi, and report source and output paths
         # for any stale, missing, or unexpected artifact without mutating the working tree.
