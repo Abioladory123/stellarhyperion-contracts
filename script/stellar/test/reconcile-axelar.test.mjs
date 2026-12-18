@@ -390,3 +390,29 @@ test("gas quote is recorded as an observation and never changes verification", (
   assert.deepEqual(withQuote.discrepancies, withoutQuote.discrepancies);
   assert.equal(withQuote.executionProofVerified, false);
 });
+
+test("route summary keeps the same canonical identity after a local provider restart", async () => {
+  const fixture = JSON.parse(
+    readFileSync(join(FIXTURES_DIR, "verified", "evidence.json"), "utf8"),
+  );
+  const before = reconcileAxelarEvidence(fixture);
+
+  // Simulate the mock provider restarting by loading a fresh module instance,
+  // then rebuilding the summary from the same unsigned evidence.
+  const restarted = await import(`../reconcile-axelar.mjs?restart=${Date.now()}`);
+  const after = restarted.reconcileAxelarEvidence(fixture);
+
+  assert.notEqual(restarted.reconcileAxelarEvidence, reconcileAxelarEvidence);
+  assert.deepEqual(after.details, before.details);
+  assert.deepEqual(after.rawReferences, before.rawReferences);
+  assert.equal(after.details.expectedCommandId, before.details.expectedCommandId);
+  assert.equal(after.details.expectedTokenId, before.details.expectedTokenId);
+  assert.equal(after.details.displayNonce, before.details.displayNonce);
+
+  // Nothing is invented: no progress or execution proof appears after the restart.
+  assert.equal(after.status, before.status);
+  assert.deepEqual(after.agreements, before.agreements);
+  assert.deepEqual(after.discrepancies, before.discrepancies);
+  assert.equal(after.evidenceOnly, true);
+  assert.equal(after.executionProofVerified, false);
+});
