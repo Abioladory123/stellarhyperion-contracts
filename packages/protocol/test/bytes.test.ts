@@ -103,3 +103,27 @@ describe("plumbing", () => {
     expect(() => asciiToBytes("café")).toThrow();
   });
 });
+
+describe("bigIntToBytes width validation (Issue #337)", () => {
+  it("supports zero width for zero and rejects non-zero values", async () => {
+    const { bigIntToBytes } = await import("../src/bytes.js");
+    expect(bigIntToBytes(0n, 0)).toEqual(new Uint8Array(0));
+    expect(() => bigIntToBytes(1n, 0)).toThrow(/does not fit in 0 bytes/);
+  });
+
+  it("encodes valid fixed widths and rejects bigint overflow", async () => {
+    const { bigIntToBytes, bytesToBigInt } = await import("../src/bytes.js");
+    const encoded = bigIntToBytes(0xdeadbeefn, 4);
+    expect(encoded).toEqual(new Uint8Array([0xde, 0xad, 0xbe, 0xef]));
+    expect(bytesToBigInt(encoded)).toBe(0xdeadbeefn);
+    expect(() => bigIntToBytes(1n << 64n, 8)).toThrow(/does not fit in 8 bytes/);
+  });
+
+  it("rejects negative, fractional, non-finite, and unsafe byte widths before allocation", async () => {
+    const { bigIntToBytes } = await import("../src/bytes.js");
+    for (const width of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => bigIntToBytes(0n, width)).toThrow(RangeError);
+      expect(() => bigIntToBytes(0n, width)).toThrow(/non-negative safe integer/);
+    }
+  });
+});

@@ -226,3 +226,60 @@ describe("parsing what somebody typed or pasted", () => {
     expect(() => parseAmountInput("one", 7)).toThrow(/InvalidAmount/);
   });
 });
+
+describe("amount-unit labels without rounding (Issue #334)", () => {
+  it("distinguishes source base units, destination base units, and human display for mixed decimals", async () => {
+    const { labelAmountUnits } = await import("../src/amounts.js");
+    const labeled = labelAmountUnits(12_345_678n, 7, 6);
+    expect(labeled).toEqual({
+      sourceDecimals: 7,
+      destinationDecimals: 6,
+      sourceBaseUnits: 12_345_678n,
+      destinationBaseUnits: 1_234_567n,
+      retainedDust: 8n,
+      humanDisplay: "1.2345678",
+    });
+  });
+});
+
+describe("percent-of-balance at one-base-unit granularity (Issue #335)", () => {
+  it("splits 25%, 50%, and 75% across odd base-unit amounts while conserving remainder", async () => {
+    const { splitPercentOfBalance } = await import("../src/amounts.js");
+    const oddBalances = [1n, 3n, 5n, 7n, 101n, 999_999_999n];
+    for (const balance of oddBalances) {
+      for (const pct of [25, 50, 75] as const) {
+        const { portion, remainder } = splitPercentOfBalance(balance, pct);
+        expect(portion).toBeLessThanOrEqual(balance);
+        expect(portion).toBeGreaterThanOrEqual(0n);
+        expect(remainder).toBeGreaterThanOrEqual(0n);
+        expect(portion + remainder).toBe(balance);
+      }
+    }
+  });
+});
+
+describe("canonical amount formatting across contrasting locales (Issue #336)", () => {
+  it("round-trips formatUnits and parseUnits identically under en-US and de-DE while localized display stays separate", () => {
+    const amount = 12_345_600_000n; // 1234.56 in 7-decimal stroops
+    const enDisplay = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(1234.56);
+    const deDisplay = new Intl.NumberFormat("de-DE", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(1234.56);
+
+    expect(enDisplay).toBe("1,234.56");
+    expect(deDisplay).toBe("1.234,56");
+
+    // Canonical wire text is invariant across locales and round-trips unchanged.
+    const canonical = formatUnits(amount, 7);
+    expect(canonical).toBe("1234.56");
+    expect(parseUnits(canonical, 7)).toBe(amount);
+
+    // Localized display strings are rejected by parseUnits because they are not wire formats.
+    expect(() => parseUnits(enDisplay, 7)).toThrow(/InvalidAmount/);
+    expect(() => parseUnits(deDisplay, 7)).toThrow(/InvalidAmount/);
+  });
+});

@@ -191,6 +191,51 @@ export function parseAmountInput(value: string, decimals: number): bigint {
   return parseUnits(tidied, decimals);
 }
 
+/** Explicit unit labels distinguishing wire base units from human display text (no rounding). */
+export interface LabeledAmountUnits {
+  readonly sourceDecimals: number;
+  readonly destinationDecimals: number;
+  readonly sourceBaseUnits: bigint;
+  readonly destinationBaseUnits: bigint;
+  readonly retainedDust: bigint;
+  readonly humanDisplay: string;
+}
+
+/**
+ * Label an amount across source base units, destination base units, and canonical human display
+ * without rounding.
+ */
+export function labelAmountUnits(
+  amount: bigint,
+  sourceDecimals: number,
+  destinationDecimals: number,
+): LabeledAmountUnits {
+  const { converted, dust } = convertDecimals(amount, sourceDecimals, destinationDecimals);
+  return {
+    sourceDecimals,
+    destinationDecimals,
+    sourceBaseUnits: amount,
+    destinationBaseUnits: converted,
+    retainedDust: dust,
+    humanDisplay: formatUnits(amount, sourceDecimals),
+  };
+}
+
+/** Exact integer percent-of-balance split where remainder stays in the source account. */
+export interface PercentBalanceSplit {
+  readonly portion: bigint;
+  readonly remainder: bigint;
+}
+
+export function splitPercentOfBalance(balance: bigint, percent: 25 | 50 | 75): PercentBalanceSplit {
+  if (balance < 0n) {
+    fail("InvalidAmount", "balance cannot be negative");
+  }
+  const portion = (balance * BigInt(percent)) / 100n;
+  const remainder = balance - portion;
+  return { portion, remainder };
+}
+
 function assertDecimals(decimals: number): void {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > MAX_DECIMALS) {
     fail("InvalidDecimals", `${String(decimals)} is not a token precision`);
