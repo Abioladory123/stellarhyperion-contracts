@@ -64,6 +64,47 @@ pub fn queue(
     Ok(queued)
 }
 
+/// Where an action stands, derived only from what local storage can prove (#375).
+///
+/// A resolved action keeps its payload but not how it was resolved: executed versus cancelled
+/// lives only in the immutable audit event. Reporting either would assign a state the router
+/// cannot show, so that case is `ResolvedOutcomeUnknown`. An id with no record at all (never
+/// queued, or a historical record missing its fields) is `Unknown` rather than being given the
+/// current schema's idea of a state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ActionState {
+    /// Queued and not yet executable (`now < eta`).
+    Pending,
+    /// Queued and inside its execution window.
+    Ready,
+    /// Queued but past `expires_at`; it must be requeued.
+    Expired,
+    /// The payload is retained but the stored state cannot say executed or cancelled.
+    ResolvedOutcomeUnknown,
+    /// No record exists for this id.
+    Unknown,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn action_state(env: &Env, id: u64) -> ActionState {
+    let now = env.ledger().timestamp();
+    if let Some(queued) = storage::queued(env, id) {
+        // Same boundaries as `take_matured`.
+        return if now < queued.eta {
+            ActionState::Pending
+        } else if now > queued.expires_at {
+            ActionState::Expired
+        } else {
+            ActionState::Ready
+        };
+    }
+    if storage::action_payload(env, id).is_some() {
+        ActionState::ResolvedOutcomeUnknown
+    } else {
+        ActionState::Unknown
+    }
+}
+
 pub fn take_matured(env: &Env, caller: &Address, id: u64) -> Result<QueuedAction, HyperionError> {
     let queued = storage::queued(env, id).ok_or(HyperionError::TimelockNotQueued)?;
     let now = env.ledger().timestamp();

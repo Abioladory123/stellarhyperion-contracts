@@ -34,6 +34,47 @@ fn settled(w: &World, nonce: u64) -> u64 {
 }
 
 #[test]
+fn restoration_report_separates_never_created_from_archived_and_missing() {
+    let w = World::new();
+    let live = parked(&w, 401);
+    let archived = settled(&w, 402);
+    let count = w
+        .env
+        .as_contract(&w.router_id, || storage::claim_count(&w.env));
+    w.env
+        .ledger()
+        .set_timestamp(w.env.ledger().timestamp() + storage::MIN_CLAIM_RETENTION_SECONDS);
+    w.router().archive_settled_claims(&0, &32);
+
+    // Deterministic local state: ids above the claim counter (or zero) were never created, so
+    // an absent key is not evidence of an archived entry that restoration could bring back.
+    for never in [0, count + 1, 999] {
+        w.env.as_contract(&w.router_id, || {
+            assert!(never == 0 || never > storage::claim_count(&w.env));
+            assert!(!storage::is_claim_archived(&w.env, never));
+            assert!(storage::claim(&w.env, never).is_none());
+        });
+        assert!(w.router().audit_claim(&never).is_none());
+        assert_eq!(w.router().claim_history(&never), ClaimHistory::Unavailable);
+    }
+
+    // A permanently archived claim is reported as archived, never as unavailable.
+    assert_eq!(
+        w.router().claim_history(&archived),
+        ClaimHistory::Archived(archived)
+    );
+
+    // A created claim whose live entry is missing sits inside the counter and is not archived,
+    // which is the only case an RPC restoration can address.
+    w.env.as_contract(&w.router_id, || {
+        w.env.storage().persistent().remove(&DataKey::Claim(live));
+        assert!(live <= storage::claim_count(&w.env));
+        assert!(!storage::is_claim_archived(&w.env, live));
+    });
+    assert_eq!(w.router().claim_history(&live), ClaimHistory::Unavailable);
+}
+
+#[test]
 fn shared_storage_access_preserves_existing_keys_and_checked_liabilities() {
     let w = World::new();
     w.env.as_contract(&w.router_id, || {
