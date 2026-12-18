@@ -34,6 +34,8 @@ pub enum DataKey {
     Outbound(u64),
     /// Timestamp after which raw provider-digest signatures from epoch-zero storage are refused.
     LegacyAttestationDeadline,
+    /// Cumulative native gas committed across successful outbound dispatches.
+    CommittedGasFloat,
 }
 
 pub fn config(env: &Env) -> Result<Config, HyperionError> {
@@ -50,6 +52,27 @@ pub fn set_config(env: &Env, cfg: &Config) {
 
 pub fn is_initialized(env: &Env) -> bool {
     env.storage().instance().has(&DataKey::Config)
+}
+
+pub fn committed_gas_float(env: &Env) -> i128 {
+    env.storage()
+        .instance()
+        .get(&DataKey::CommittedGasFloat)
+        .unwrap_or(0)
+}
+
+pub fn record_committed_gas_float(env: &Env, delta: i128) -> Result<i128, HyperionError> {
+    if delta < 0 {
+        return Err(HyperionError::InvalidAmount);
+    }
+    let next = committed_gas_float(env)
+        .checked_add(delta)
+        .ok_or(HyperionError::DecimalOverflow)?;
+    env.storage()
+        .instance()
+        .set(&DataKey::CommittedGasFloat, &next);
+    env.storage().instance().extend_ttl(BUMP_THRESHOLD, BUMP_TO);
+    Ok(next)
 }
 
 pub fn lane(env: &Env, chain: &String) -> Option<ChainLane> {

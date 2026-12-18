@@ -358,9 +358,9 @@ fn local_quote_zero_gas_refund_and_absent_observation_are_separate_states() {
     w.its().set_native(&w.lock_asset);
 
     let attached_gas = 1000i128;
-    let spec = w
-        .bare()
-        .paid_dispatch_auth_spec(&w.token_id, &HUNDRED, &w.ethereum(), &attached_gas);
+    let spec =
+        w.bare()
+            .paid_dispatch_auth_spec(&w.token_id, &HUNDRED, &w.ethereum(), &attached_gas);
     assert_eq!(spec.gas_amount, attached_gas);
 
     // Local paid dispatch consumes the full attached gas quote, yielding zero confirmed refund.

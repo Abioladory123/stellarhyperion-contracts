@@ -19,6 +19,7 @@ method dispatch
 method enable_legacy_attestations
 method fund_gas
 method gas_balance
+method gas_float_solvency
 method get_asset
 method get_config
 method get_lane

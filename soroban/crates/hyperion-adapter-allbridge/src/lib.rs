@@ -69,6 +69,9 @@
 #![no_std]
 #![allow(clippy::too_many_arguments)]
 
+#[cfg(test)]
+extern crate std;
+
 mod events;
 mod storage;
 
@@ -95,8 +98,9 @@ use soroban_sdk::{
 
 use rail::{AllbridgeBridgeClient, AllbridgeMessengerClient, STELLAR_CHAIN_ID};
 use types::{
-    AssetLink, ChainLane, Config, InboundAuditReport, InboundAuditRequest, OutboundRecord,
-    PendingValidator, ProviderEvidence, ProviderStatus, RecoveryDecision, ValidatorEpoch,
+    AssetLink, ChainLane, Config, GasFloatSolvency, InboundAuditReport, InboundAuditRequest,
+    OutboundRecord, PendingValidator, ProviderEvidence, ProviderStatus, RecoveryDecision,
+    ValidatorEpoch,
 };
 
 #[contracttype]
@@ -305,6 +309,7 @@ impl AllbridgeAdapter {
             // Zero, always. The float pays, not the transfer.
             &0u128,
         );
+        storage::record_committed_gas_float(&env, cost_i128)?;
 
         events::Dispatched {
             token,
@@ -560,6 +565,28 @@ impl AllbridgeAdapter {
             .get_transaction_cost(&lane.allbridge_chain_id)
             .checked_add(messenger.get_transaction_cost(&lane.allbridge_chain_id))
             .ok_or(HyperionError::DecimalOverflow)
+    }
+
+    /// Reports current native gas float, cumulative committed spending, and minimum operational
+    /// requirement for `chain`, using bounded arithmetic and kept separate from token liabilities.
+    pub fn gas_float_solvency(env: Env, chain: String) -> Result<GasFloatSolvency, HyperionError> {
+        let current_float = Self::gas_balance(env.clone())?;
+        let committed_spending = storage::committed_gas_float(&env);
+        let minimum_u128 = Self::quote_gas(env, chain)?;
+        let minimum_required =
+            i128::try_from(minimum_u128).map_err(|_| HyperionError::DecimalOverflow)?;
+        let is_solvent = current_float >= minimum_required;
+        let available_headroom = match current_float.checked_sub(minimum_required) {
+            Some(diff) if diff > 0 => diff,
+            _ => 0,
+        };
+        Ok(GasFloatSolvency {
+            current_float,
+            committed_spending,
+            minimum_required,
+            available_headroom,
+            is_solvent,
+        })
     }
 
     // ---------------------------------------------------------------------------------------

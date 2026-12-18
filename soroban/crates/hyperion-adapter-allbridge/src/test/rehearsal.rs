@@ -3,6 +3,7 @@
 //! Reports `fixture_setup`, `local_simulation`, and `evidence_validation` separately using
 //! `std::time::Instant` (monotonic clock) without asserting on real network delivery latency.
 
+use std::format;
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::{Signer, SigningKey};
@@ -12,9 +13,7 @@ use soroban_sdk::{testutils::Address as _, Address, BytesN, U256};
 
 use super::setup::{World, ETH_CHAIN_ID, HUNDRED};
 use crate::rail::{self, STELLAR_CHAIN_ID};
-use crate::types::{
-    InboundAuditRequest, InboundIntent, InboundProviderEvidence, ProviderEvidence,
-};
+use crate::types::{InboundAuditRequest, InboundIntent, InboundProviderEvidence, ProviderEvidence};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct StageTiming {
@@ -78,7 +77,9 @@ fn local_rehearsal_reports_per_stage_monotonic_timing_without_network_latency_as
 
     // Stage 2: Local simulation (outbound dispatch + signed inbound delivery).
     let sim_start = Instant::now();
-    let outbound_nonce = world.router().bridge_out(&world.user, &world.request(HUNDRED));
+    let outbound_nonce = world
+        .router()
+        .bridge_out(&world.user, &world.request(HUNDRED));
 
     let inbound_amount = HUNDRED;
     let inbound_nonce = U256::from_u32(&world.env, 701);
@@ -101,7 +102,8 @@ fn local_rehearsal_reports_per_stage_monotonic_timing_without_network_latency_as
     let digest =
         rail::validator_attestation_digest(&world.env, &world.adapter_id, &epoch, &message_id)
             .unwrap();
-    let signature = BytesN::from_array(&world.env, &signing_key.sign(&digest.to_array()).to_bytes());
+    let signature =
+        BytesN::from_array(&world.env, &signing_key.sign(&digest.to_array()).to_bytes());
 
     let inbound_claim_id = world.adapter().bridge_in(
         &world.user,

@@ -226,3 +226,59 @@ describe("parsing what somebody typed or pasted", () => {
     expect(() => parseAmountInput("one", 7)).toThrow(/InvalidAmount/);
   });
 });
+
+describe("opt-in token display formatter (Issue #327)", () => {
+  it("pads to minFractionDigits while keeping canonical formatUnits unchanged", async () => {
+    const { formatTokenDisplay, formatUnits } = await import("../src/amounts.js");
+    expect(formatUnits(15_000_000n, 7, 6)).toBe("1.5");
+    expect(formatTokenDisplay(15_000_000n, 7, { minFractionDigits: 2, maxFractionDigits: 6 })).toBe(
+      "1.50",
+    );
+    expect(formatTokenDisplay(10_000_000n, 7, { minFractionDigits: 6, maxFractionDigits: 6 })).toBe(
+      "1.000000",
+    );
+  });
+
+  it("handles carry at the six-decimal display boundary under explicit rounding modes", async () => {
+    const { formatTokenDisplay, formatUnits } = await import("../src/amounts.js");
+    // 1.9999999 in 7-decimal stroops
+    const nearTwo = 19_999_999n;
+    expect(formatUnits(nearTwo, 7, 6)).toBe("1.999999");
+    expect(
+      formatTokenDisplay(nearTwo, 7, {
+        minFractionDigits: 6,
+        maxFractionDigits: 6,
+        roundingMode: "trunc",
+      }),
+    ).toBe("1.999999");
+    expect(
+      formatTokenDisplay(nearTwo, 7, {
+        minFractionDigits: 6,
+        maxFractionDigits: 6,
+        roundingMode: "half-up",
+      }),
+    ).toBe("2.000000");
+    expect(
+      formatTokenDisplay(nearTwo, 7, {
+        minFractionDigits: 6,
+        maxFractionDigits: 6,
+        roundingMode: "ceil",
+      }),
+    ).toBe("2.000000");
+    // Exact half-way tie at 6-decimal boundary: 1.0000005 -> half-even keeps even (1.000000), half-up rounds to 1.000001
+    expect(
+      formatTokenDisplay(10_000_005n, 7, {
+        minFractionDigits: 6,
+        maxFractionDigits: 6,
+        roundingMode: "half-even",
+      }),
+    ).toBe("1.000000");
+    expect(
+      formatTokenDisplay(10_000_005n, 7, {
+        minFractionDigits: 6,
+        maxFractionDigits: 6,
+        roundingMode: "half-up",
+      }),
+    ).toBe("1.000001");
+  });
+});

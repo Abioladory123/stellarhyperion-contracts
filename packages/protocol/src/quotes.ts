@@ -16,8 +16,10 @@ import {
   MAX_DECIMALS,
   MAX_FEE_BPS,
   convertDecimals,
+  describePrecisionScale,
   floorToRepresentable,
   pow10,
+  type PrecisionMetadata,
 } from "./amounts.js";
 import { tryParseStellarAddress, AddressKind } from "./addresses.js";
 import type { Asset, AssetIdentity } from "./registry/assets.js";
@@ -189,6 +191,8 @@ export interface RouteQuote {
   readonly flowAvailable: bigint;
   readonly waitsOnAttestation: boolean;
   readonly isCanonical: boolean;
+  /** Planning-only precision conversion metadata (input precision, result precision, scale). */
+  readonly precision?: PrecisionMetadata;
 }
 
 /**
@@ -525,6 +529,10 @@ export function planQuote(request: QuoteRequest, snapshot: RouterSnapshot): Rout
     flowAvailable: 0n,
     waitsOnAttestation: waitsOnAttestation(route),
     isCanonical: isCanonical(route),
+    precision: describePrecisionScale(
+      Math.min(Math.max(snapshot.tokenDecimals, 0), MAX_DECIMALS),
+      Math.min(Math.max(destinationDecimals, 0), MAX_DECIMALS),
+    ),
   };
 
   // The half of a quote the amount has nothing to do with, in the router's own order.
@@ -912,6 +920,10 @@ export function planQuoteForAsset(
     flowAvailable: snapshot.flowAvailable[request.route] ?? 0n,
     waitsOnAttestation: waitsOnAttestation(request.route),
     isCanonical: isCanonical(request.route),
+    precision: describePrecisionScale(
+      Math.min(Math.max(snapshot.tokenDecimals, 0), MAX_DECIMALS),
+      Math.min(Math.max(request.destinationDecimals, 0), MAX_DECIMALS),
+    ),
   };
   if (
     !asset?.routes.includes(request.route) ||

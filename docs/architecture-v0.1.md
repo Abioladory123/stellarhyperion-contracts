@@ -118,6 +118,11 @@ The candidate manifest binds evidence for:
 
 - router/admin authorization and dispatch authority;
 - the local Allbridge pool and its token;
+
+The adapter also exposes `gas_float_solvency(chain)` returning `GasFloatSolvency`
+(`current_float`, `committed_spending`, `minimum_required`, `available_headroom`, `is_solvent`)
+with bounded `i128` arithmetic, keeping native gas accounting separate from token liabilities and
+ensuring failed provider dispatches never increment `committed_spending`.
 - available pool liquidity as a positive exact `amountAtomic` decimal string (never a JSON number);
 - Allbridge's configured validator key, its authority, and its trust model; and
 - independent validation scoped to the exact `sourceNetwork:direction:destination` lane.

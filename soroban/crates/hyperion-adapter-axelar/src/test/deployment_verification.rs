@@ -122,11 +122,8 @@ fn setup_world_with_axelar_label(axelar_label: &str) -> World {
     w.map_tokens();
 
     let burn_id = BytesN::from_array(&w.env, &MB_TOKEN_ID);
-    w.adapter().set_destination_capability(
-        &chain,
-        &w.token_id,
-        &DestinationCapability::GmpPayload,
-    );
+    w.adapter()
+        .set_destination_capability(&chain, &w.token_id, &DestinationCapability::GmpPayload);
     w.bare().set_destination_capability(
         &chain,
         &w.token_id,
@@ -205,8 +202,7 @@ fn canonical_chain_and_accepted_alias_produce_identical_normalized_reports() {
 #[test]
 fn wrong_environment_remains_an_explicit_mismatch() {
     let testnet_world = setup_world_with_axelar_label("ethereum-sepolia");
-    let report =
-        verify_deployment_peer_label(&testnet_world, "ethereum", PeerEnvironment::Mainnet);
+    let report = verify_deployment_peer_label(&testnet_world, "ethereum", PeerEnvironment::Mainnet);
 
     assert!(!report.is_verified());
     assert_eq!(report.normalized_axelar_chain, "ethereum");

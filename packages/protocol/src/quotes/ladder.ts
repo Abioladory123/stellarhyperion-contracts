@@ -2,6 +2,7 @@ import {
   BPS_DENOMINATOR,
   MAX_DECIMALS,
   convertDecimals,
+  describePrecisionScale,
   floorToRepresentable,
 } from "../amounts.js";
 import { tryParseStellarAddress, AddressKind } from "../addresses.js";
@@ -125,6 +126,10 @@ export function quoteBatch(
         flowAvailable: ctx.headroom,
         waitsOnAttestation: ctx.waitsOnAttestation,
         isCanonical: ctx.isCanonical,
+        precision: describePrecisionScale(
+          Math.min(Math.max(snapshot.tokenDecimals, 0), MAX_DECIMALS),
+          Math.min(Math.max(destinationDecimals, 0), MAX_DECIMALS),
+        ),
       };
 
       // If a static blocker was hit, return immediately

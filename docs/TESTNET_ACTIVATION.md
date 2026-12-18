@@ -737,3 +737,12 @@ available) and live RPC confirmation, including the envelope hash and deployer. 
 verifier with a warning, but cannot be used by the phase-two script until the operator performs a
 reviewed network rebinding. Rebinding does not establish that historical transactions occurred;
 retain and review the original public transaction evidence separately.
+
+## Artifact size and resource admission reports
+
+`script/stellar/admission-report.mjs` generates an unsigned planning report recording per-contract
+WASM size, headroom against the Soroban 64 KiB upload limit, simulated resource budget headroom
+(`cpuInsns`, `readBytes`, `writeBytes`), build-over-build size/digest deltas against `--previous`, and
+explicit active Soroban protocol assumptions. Any oversized WASM or simulated resource budget
+violation fails admission before signing. Historical deployment records without an admission report
+remain valid and inspectable.
