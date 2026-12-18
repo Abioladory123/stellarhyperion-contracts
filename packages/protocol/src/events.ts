@@ -355,11 +355,7 @@ class XdrReader {
   }
 
   fail(detail: string): never {
-    refuse(
-      "MalformedEncoding",
-      this.currentPath,
-      `${detail} at byte ${String(this.offset)}`,
-    );
+    refuse("MalformedEncoding", this.currentPath, `${detail} at byte ${String(this.offset)}`);
   }
 
   remaining(): number {
@@ -752,9 +748,7 @@ export function inspectSorobanRouterEvent(
       event.topic[1] === undefined ? undefined : decodeScVal(event.topic[1], "topic[1]");
     const eventName = expectType(eventNameValue, "symbol", "topic[1]").value;
     name = eventName;
-    if (
-      !["out", "in", "park", "settled", "replay", "claim_failure_v1"].includes(eventName)
-    ) {
+    if (!["out", "in", "park", "settled", "replay", "claim_failure_v1"].includes(eventName)) {
       if (/^claim_failure_v\d+$/.test(eventName)) {
         refuse(
           "UnsupportedEventVersion",

@@ -302,7 +302,7 @@ export function buildAmountParseVectors() {
       id: "parseAmountInput:whitespace-only",
       fn: "parseAmountInput",
       args: ["   ", 6],
-      expected: err("InvalidAmount", "user_correctable"),
+      expected: ok("incomplete"),
     },
     {
       id: "parseAmountInput:excess",
@@ -374,8 +374,14 @@ export function runAmountParseVectors(api) {
     try {
       const target = api[vector.fn];
       const result = target(...vector.args);
-      const value =
-        vector.fn === "parseSerializedAmount" ? result.baseUnits.toString() : String(result);
+      let value;
+      if (vector.fn === "parseSerializedAmount") {
+        value = result.baseUnits.toString();
+      } else if (vector.fn === "parseAmountInput") {
+        value = result.status === "valid" ? result.amount.toString() : result.status;
+      } else {
+        value = String(result);
+      }
       return { id: vector.id, outcome: { ok: true, value } };
     } catch (error) {
       const isProtocolError = error instanceof api.HyperionProtocolError;

@@ -183,8 +183,7 @@ export function parseUnits(value: string, decimals: number): bigint {
 }
 
 export type AmountInputResult =
-  | { readonly status: "incomplete" }
-  | { readonly status: "valid"; readonly amount: bigint };
+  { readonly status: "incomplete" } | { readonly status: "valid"; readonly amount: bigint };
 
 /**
  * The same thing, for text a person is typing or pasting.
@@ -196,7 +195,7 @@ export type AmountInputResult =
  * decimal point somewhere, so guessing which one somebody meant in "1,234" is a guess about
  * whether they want one dollar or a thousand, and a bridge does not get to guess that.
  */
-export function parseAmountInput(value: string, decimals: number): bigint {
+export function parseAmountInput(value: string, decimals: number): AmountInputResult {
   assertDecimals(decimals);
   if (typeof value !== "string") {
     fail("InvalidAmount", "amount must be a string");
@@ -270,10 +269,18 @@ export function formatTokenDisplay(
   const minFractionDigits = options.minFractionDigits ?? 0;
   const roundingMode = options.roundingMode ?? "trunc";
 
-  if (!Number.isInteger(maxFractionDigits) || maxFractionDigits < 0 || maxFractionDigits > MAX_DECIMALS) {
+  if (
+    !Number.isInteger(maxFractionDigits) ||
+    maxFractionDigits < 0 ||
+    maxFractionDigits > MAX_DECIMALS
+  ) {
     fail("InvalidDecimals", `${String(maxFractionDigits)} is not a valid maxFractionDigits`);
   }
-  if (!Number.isInteger(minFractionDigits) || minFractionDigits < 0 || minFractionDigits > maxFractionDigits) {
+  if (
+    !Number.isInteger(minFractionDigits) ||
+    minFractionDigits < 0 ||
+    minFractionDigits > maxFractionDigits
+  ) {
     fail(
       "InvalidDecimals",
       `minFractionDigits (${String(minFractionDigits)}) must be between 0 and maxFractionDigits (${String(maxFractionDigits)})`,
@@ -324,7 +331,8 @@ export function formatTokenDisplay(
   const whole = scaled / displayDivisor;
   const fraction = scaled % displayDivisor;
 
-  let fractionText = maxFractionDigits === 0 ? "" : fraction.toString().padStart(maxFractionDigits, "0");
+  let fractionText =
+    maxFractionDigits === 0 ? "" : fraction.toString().padStart(maxFractionDigits, "0");
   fractionText = fractionText.replace(/0+$/, "");
   if (fractionText.length < minFractionDigits) {
     fractionText = fractionText.padEnd(minFractionDigits, "0");

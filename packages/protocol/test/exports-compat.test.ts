@@ -32,13 +32,15 @@ describe("TypeScript export compatibility checker", () => {
     for (const mode of Object.keys(UNSUPPORTED_RESOLUTION_MODES)) {
       const spec = resolveModeSpec(mode);
       expect(spec.supported).toBe(false);
-      expect(spec.reason.length).toBeGreaterThan(0);
+      expect(spec.supported ? "" : spec.reason.length).toBeGreaterThan(0);
       expect(() => buildConsumerTsconfig(spec)).toThrow(/unsupported TypeScript resolution mode/);
     }
 
     const unknown = resolveModeSpec("amd");
     expect(unknown.supported).toBe(false);
-    expect(unknown.reason).toMatch(/unknown TypeScript moduleResolution mode/);
+    expect(unknown.supported ? "" : unknown.reason).toMatch(
+      /unknown TypeScript moduleResolution mode/,
+    );
 
     expect(() => verifyExportModes(new Map(), { modes: ["node10"] })).toThrow(
       /unsupported TypeScript resolution mode "node10"/,

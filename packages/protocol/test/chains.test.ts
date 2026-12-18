@@ -56,6 +56,13 @@ function evm(key: Parameters<typeof chain>[0]) {
   return entry;
 }
 
+/** Narrow to a Stellar chain, so a test can read a field only that family has. */
+function stellar(key: Parameters<typeof chain>[0]) {
+  const entry = chain(key);
+  if (!isStellarChain(entry)) throw new Error(`${key} is not a Stellar chain`);
+  return entry;
+}
+
 describe("the registry as a whole", () => {
   it("has a key for every entry and an entry for every key", () => {
     for (const key of CHAIN_KEYS) {

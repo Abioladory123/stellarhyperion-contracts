@@ -159,8 +159,7 @@ export function compareToolchainReports(ciReport, localReport) {
     });
   }
 
-  const ciForge =
-    ciReport.observed?.forge?.baseVersion ?? ciReport.observed?.forge?.version;
+  const ciForge = ciReport.observed?.forge?.baseVersion ?? ciReport.observed?.forge?.version;
   const localForge =
     localReport.observed?.forge?.baseVersion ?? localReport.observed?.forge?.version;
   const localForgeRaw = localReport.observed?.forge?.version ?? "";
@@ -190,7 +189,8 @@ export function compareToolchainReports(ciReport, localReport) {
       ciValue: ciReport.observed.forge.commit,
       localValue: localReport.observed.forge.commit,
       severity: "info",
-      remediation: "Same Foundry semver with different build commit; inspect binary provenance if behavior diverges.",
+      remediation:
+        "Same Foundry semver with different build commit; inspect binary provenance if behavior diverges.",
     });
   }
 

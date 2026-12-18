@@ -125,7 +125,7 @@ describe("decimal amounts across every supported token precision (0..MAX_DECIMAL
         const fraction = formatted.split(".")[1] ?? "";
         expect(fraction.length).toBeLessThanOrEqual(decimals);
         expect(parseUnits(formatted, decimals)).toBe(value);
-        expect(parseAmountInput(formatted, decimals)).toBe(value);
+        expect(parseAmountInput(formatted, decimals)).toEqual({ status: "valid", amount: value });
 
         // Truncation budgets never round a balance upward.
         for (const budget of [0, 1, decimals]) {

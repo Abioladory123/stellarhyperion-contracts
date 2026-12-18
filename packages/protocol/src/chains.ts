@@ -467,10 +467,7 @@ export function txUrl(value: Pick<Chain, "explorer">, hash: string): string {
 }
 
 /** A link to an account or contract, picking the right path for a Soroban contract id. */
-export function addressUrl(
-  value: Pick<Chain, "family" | "explorer">,
-  address: string,
-): string {
+export function addressUrl(value: Pick<Chain, "family" | "explorer">, address: string): string {
   const looksLikeContract = value.family === "stellar" && address.startsWith("C");
   const path =
     looksLikeContract && value.explorer.contractPath !== null

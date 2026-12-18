@@ -134,7 +134,9 @@ describe("SDK release archives", () => {
       "dist/index.d.ts",
       Buffer.from(`${declarations.replace("amount: bigint", "amount: number")}\n`),
     );
-    expect(() => verifyConsumerTypes(degraded)).toThrow(/unexpectedly succeeded/);
+    expect(() => {
+      verifyConsumerTypes(degraded);
+    }).toThrow(/unexpectedly succeeded/);
   });
 
   it("reports actual content changes, missing files and extra files with digests", () => {

@@ -8,16 +8,81 @@
 /** A hex string with the prefix, which is what viem, ethers and every JSON RPC endpoint expect. */
 export type Hex = `0x${string}`;
 
+/**
+ * Stable categories for byte conversion failures.
+ *
+ * Callers that need to branch on why a conversion failed can use these codes instead of matching
+ * the human-readable error message. The categories cover bad length arguments, length overflow,
+ * malformed hex spelling, size budgets, integer width and overflow, ASCII spelling and slices.
+ */
+export type ByteConversionErrorCode =
+  | "invalidLength"
+  | "lengthOverflow"
+  | "oddLength"
+  | "invalidHex"
+  | "limitExceeded"
+  | "invalidLimit"
+  | "negativeValue"
+  | "overflow"
+  | "invalidWidth"
+  | "notAscii"
+  | "sliceOutOfBounds";
+
+/**
+ * A byte conversion failure with a typed code.
+ *
+ * It extends `RangeError`, so existing callers that catch `RangeError` or match the error text
+ * keep working unchanged.
+ */
+export class ByteConversionError extends RangeError {
+  readonly code: ByteConversionErrorCode;
+
+  constructor(code: ByteConversionErrorCode, message: string) {
+    super(message);
+    this.name = "ByteConversionError";
+    this.code = code;
+  }
+}
+
+/** A value or a typed conversion failure, returned by the optional `try*` wrappers. */
+export type ByteConversionResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: ByteConversionError };
+
+/** Whether an unknown value is a typed byte conversion failure. */
+export function isByteConversionError(value: unknown): value is ByteConversionError {
+  return value instanceof ByteConversionError;
+}
+
+function attempt<T>(run: () => T): ByteConversionResult<T> {
+  try {
+    return { ok: true, value: run() };
+  } catch (error) {
+    if (error instanceof ByteConversionError) {
+      return { ok: false, error };
+    }
+    throw error;
+  }
+}
+
 /** Length of the prefixed hex string produced for a given number of bytes. */
 export function toHexLength(byteLength: number): number {
   if (!Number.isSafeInteger(byteLength) || byteLength < 0) {
-    throw new RangeError("byteLength must be a non-negative safe integer");
+    throw new ByteConversionError(
+      "invalidLength",
+      "byteLength must be a non-negative safe integer",
+    );
   }
   const length = byteLength * 2 + 2;
   if (!Number.isSafeInteger(length)) {
-    throw new RangeError("hex length exceeds the safe integer range");
+    throw new ByteConversionError("lengthOverflow", "hex length exceeds the safe integer range");
   }
   return length;
+}
+
+/** Typed result wrapper for `toHexLength`; never throws for byte conversion failures. */
+export function tryToHexLength(byteLength: number): ByteConversionResult<number> {
+  return attempt(() => toHexLength(byteLength));
 }
 
 /** A byte array as lowercase prefixed hex. */
@@ -52,11 +117,11 @@ export interface GroupedHexOptions {
 export function formatGroupedHex(bytes: Uint8Array, options: GroupedHexOptions = {}): string {
   const bytesPerGroup = options.bytesPerGroup ?? 4;
   if (!Number.isSafeInteger(bytesPerGroup) || bytesPerGroup < 1) {
-    throw new RangeError("bytesPerGroup must be a positive safe integer");
+    throw new ByteConversionError("invalidLength", "bytesPerGroup must be a positive safe integer");
   }
   const maxBytes = options.maxBytes;
   if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
-    throw new RangeError("maxBytes must be a non-negative safe integer");
+    throw new ByteConversionError("invalidLimit", "maxBytes must be a non-negative safe integer");
   }
   const shown = maxBytes === undefined ? bytes.length : Math.min(maxBytes, bytes.length);
   const groups: string[] = [];
@@ -70,41 +135,47 @@ export function formatGroupedHex(bytes: Uint8Array, options: GroupedHexOptions =
   return `${grouped} … (+${String(remaining)} more ${remaining === 1 ? "byte" : "bytes"})`;
 }
 
-/**
- * Hex back to bytes, with or without the prefix, refusing anything that is not even length.
- *
- * Pass `maxBytes` when the input is somebody else's: the budget is checked before the output
- * array is allocated, so an enormous string fails instead of becoming an enormous `Uint8Array`.
- * The public message parsers in this package do that for you; this argument only exists for
- * callers reading a string directly.
- */
-export function fromHex(value: string, maxBytes?: number): Uint8Array {
+/** Typed result wrapper for `formatGroupedHex`; never throws for byte conversion failures. */
+export function tryFormatGroupedHex(
+  bytes: Uint8Array,
+  options: GroupedHexOptions = {},
+): ByteConversionResult<string> {
+  return attempt(() => formatGroupedHex(bytes, options));
+}
+
+interface HexBodyAndLength {
+  readonly body: string;
+  readonly length: number;
+}
+
+function parseHexByte(pair: string): number {
+  if (!/^[0-9a-fA-F]{2}$/.test(pair)) {
+    throw new ByteConversionError("invalidHex", `${pair} is not a hex byte`);
+  }
+  return Number.parseInt(pair, 16);
+}
+
+function hexBodyAndLength(value: string, maxBytes?: number): HexBodyAndLength {
   const body = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value;
   if (body.length % 2 !== 0) {
-    throw new RangeError(`hex needs an even number of digits, got ${String(body.length)}`);
+    throw new ByteConversionError(
+      "oddLength",
+      `hex needs an even number of digits, got ${String(body.length)}`,
+    );
   }
   const length = body.length / 2;
   if (maxBytes !== undefined) {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
-      throw new RangeError("maxBytes must be a non-negative safe integer");
+      throw new ByteConversionError("invalidLimit", "maxBytes must be a non-negative safe integer");
     }
     if (length > maxBytes) {
-      throw new RangeError(
+      throw new ByteConversionError(
+        "limitExceeded",
         `hex input is ${String(length)} bytes, over the ${String(maxBytes)} byte input limit`,
       );
     }
   }
   return { body, length };
-}
-
-/** Expected byte length of valid hex input, with the same prefix and limit rules as `fromHex`. */
-export function fromHexLength(value: string, maxBytes?: number): number {
-  const { body, length } = hexBodyAndLength(value, maxBytes);
-  for (let i = 0; i < length; i += 1) {
-    const pair = body.slice(i * 2, i * 2 + 2);
-    if (Number.isNaN(Number.parseInt(pair, 16))) throw new RangeError(`${pair} is not a hex byte`);
-  }
-  return length;
 }
 
 /**
@@ -118,13 +189,29 @@ export function fromHexLength(value: string, maxBytes?: number): number {
 export function fromHex(value: string, maxBytes?: number): Uint8Array {
   const { body, length } = hexBodyAndLength(value, maxBytes);
   const out = new Uint8Array(length);
-  for (let i = 0; i < out.length; i += 1) {
-    const pair = body.slice(i * 2, i * 2 + 2);
-    const byte = Number.parseInt(pair, 16);
-    if (Number.isNaN(byte)) throw new RangeError(`${pair} is not a hex byte`);
-    out[i] = byte;
+  for (let i = 0; i < length; i += 1) {
+    out[i] = parseHexByte(body.slice(i * 2, i * 2 + 2));
   }
   return out;
+}
+
+/** Typed result wrapper for `fromHex`; never throws for byte conversion failures. */
+export function tryFromHex(value: string, maxBytes?: number): ByteConversionResult<Uint8Array> {
+  return attempt(() => fromHex(value, maxBytes));
+}
+
+/** Expected byte length of valid hex input, with the same prefix and limit rules as `fromHex`. */
+export function fromHexLength(value: string, maxBytes?: number): number {
+  const { body, length } = hexBodyAndLength(value, maxBytes);
+  for (let i = 0; i < length; i += 1) {
+    parseHexByte(body.slice(i * 2, i * 2 + 2));
+  }
+  return length;
+}
+
+/** Typed result wrapper for `fromHexLength`; never throws for byte conversion failures. */
+export function tryFromHexLength(value: string, maxBytes?: number): ByteConversionResult<number> {
+  return attempt(() => fromHexLength(value, maxBytes));
 }
 
 /** Glue byte arrays together, which is what `abi.encodePacked` does on the other side. */
@@ -146,10 +233,20 @@ export function concatBytesLength(...parts: readonly Uint8Array[]): number {
   for (const part of parts) {
     total += part.length;
     if (!Number.isSafeInteger(total)) {
-      throw new RangeError("concatenated byte length exceeds the safe integer range");
+      throw new ByteConversionError(
+        "lengthOverflow",
+        "concatenated byte length exceeds the safe integer range",
+      );
     }
   }
   return total;
+}
+
+/** Typed result wrapper for `concatBytesLength`; never throws for byte conversion failures. */
+export function tryConcatBytesLength(
+  ...parts: readonly Uint8Array[]
+): ByteConversionResult<number> {
+  return attempt(() => concatBytesLength(...parts));
 }
 
 /** Constant time is not the point here; these are public wire formats, not secrets. */
@@ -178,9 +275,14 @@ export function bytesToBigInt(bytes: Uint8Array): bigint {
  */
 export function bigIntToBytes(value: bigint, length: number): Uint8Array {
   if (!Number.isSafeInteger(length) || length < 0) {
-    throw new RangeError(`byte width must be a non-negative safe integer, got ${String(length)}`);
+    throw new ByteConversionError(
+      "invalidWidth",
+      `byte width must be a non-negative safe integer, got ${String(length)}`,
+    );
   }
-  if (value < 0n) throw new RangeError("negative values have no place on this wire");
+  if (value < 0n) {
+    throw new ByteConversionError("negativeValue", "negative values have no place on this wire");
+  }
   const out = new Uint8Array(length);
   let remaining = value;
   for (let i = length - 1; i >= 0; i -= 1) {
@@ -188,25 +290,46 @@ export function bigIntToBytes(value: bigint, length: number): Uint8Array {
     remaining >>= 8n;
   }
   if (remaining !== 0n) {
-    throw new RangeError(`${value.toString()} does not fit in ${String(length)} bytes`);
+    throw new ByteConversionError(
+      "overflow",
+      `${value.toString()} does not fit in ${String(length)} bytes`,
+    );
   }
   return out;
 }
 
+/** Typed result wrapper for `bigIntToBytes`; never throws for byte conversion failures. */
+export function tryBigIntToBytes(value: bigint, length: number): ByteConversionResult<Uint8Array> {
+  return attempt(() => bigIntToBytes(value, length));
+}
+
 /** Expected output length of `bigIntToBytes`, after verifying that the value fits. */
 export function bigIntToBytesLength(value: bigint, length: number): number {
-  if (value < 0n) throw new RangeError("negative values have no place on this wire");
+  if (value < 0n) {
+    throw new ByteConversionError("negativeValue", "negative values have no place on this wire");
+  }
   if (!Number.isSafeInteger(length) || length < 0) {
-    throw new RangeError("length must be a non-negative safe integer");
+    throw new ByteConversionError("invalidWidth", "length must be a non-negative safe integer");
   }
   let remaining = value;
   for (let i = 0; i < length && remaining !== 0n; i += 1) {
     remaining >>= 8n;
   }
   if (remaining !== 0n) {
-    throw new RangeError(`${value.toString()} does not fit in ${String(length)} bytes`);
+    throw new ByteConversionError(
+      "overflow",
+      `${value.toString()} does not fit in ${String(length)} bytes`,
+    );
   }
   return length;
+}
+
+/** Typed result wrapper for `bigIntToBytesLength`; never throws for byte conversion failures. */
+export function tryBigIntToBytesLength(
+  value: bigint,
+  length: number,
+): ByteConversionResult<number> {
+  return attempt(() => bigIntToBytesLength(value, length));
 }
 
 /** ASCII to bytes. Strkeys are base32, so every character is one byte and stays one byte. */
@@ -214,18 +337,30 @@ export function asciiToBytes(value: string): Uint8Array {
   const out = new Uint8Array(value.length);
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
-    if (code > 0x7f) throw new RangeError(`${value} is not ASCII`);
+    if (code > 0x7f) throw new ByteConversionError("notAscii", `${value} is not ASCII`);
     out[i] = code;
   }
   return out;
 }
 
+/** Typed result wrapper for `asciiToBytes`; never throws for byte conversion failures. */
+export function tryAsciiToBytes(value: string): ByteConversionResult<Uint8Array> {
+  return attempt(() => asciiToBytes(value));
+}
+
 /** Expected byte length of ASCII input, rejecting characters `asciiToBytes` cannot encode. */
 export function asciiToBytesLength(value: string): number {
   for (let i = 0; i < value.length; i += 1) {
-    if (value.charCodeAt(i) > 0x7f) throw new RangeError(`${value} is not ASCII`);
+    if (value.charCodeAt(i) > 0x7f) {
+      throw new ByteConversionError("notAscii", `${value} is not ASCII`);
+    }
   }
   return value.length;
+}
+
+/** Typed result wrapper for `asciiToBytesLength`; never throws for byte conversion failures. */
+export function tryAsciiToBytesLength(value: string): ByteConversionResult<number> {
+  return attempt(() => asciiToBytesLength(value));
 }
 
 /** Bytes back to ASCII. */
@@ -246,12 +381,25 @@ export function bytesToAscii(bytes: Uint8Array): string {
  */
 export function slice(bytes: Uint8Array, start: number, end: number): Uint8Array {
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) {
-    throw new RangeError(`slice [${String(start)}, ${String(end)}) is not a range`);
+    throw new ByteConversionError(
+      "invalidLength",
+      `slice [${String(start)}, ${String(end)}) is not a range`,
+    );
   }
   if (end > bytes.length) {
-    throw new RangeError(
+    throw new ByteConversionError(
+      "sliceOutOfBounds",
       `slice [${String(start)}, ${String(end)}) runs past ${String(bytes.length)} bytes`,
     );
   }
   return bytes.slice(start, end);
+}
+
+/** Typed result wrapper for `slice`; never throws for byte conversion failures. */
+export function trySlice(
+  bytes: Uint8Array,
+  start: number,
+  end: number,
+): ByteConversionResult<Uint8Array> {
+  return attempt(() => slice(bytes, start, end));
 }

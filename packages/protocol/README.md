@@ -667,3 +667,39 @@ Deployment contract addresses are not in this report. `compareDeploymentSets` co
 deployment records separately, so a label edit never reads as a trust change and an address
 change never hides among label edits. Routing facts such as rpc endpoints, chain ids and
 CCTP domains are left out for the same reason.
+
+## Typed byte conversion results
+
+The byte helpers keep throwing on invalid input. Every failure is a `ByteConversionError`,
+which extends `RangeError`, with a stable `code` so callers do not need to parse the message
+text. Optional `try*` wrappers return a discriminated result instead of throwing.
+
+```ts
+import { ByteConversionError, tryFromHex, type ByteConversionResult } from "@hyperion/protocol";
+
+const parsed: ByteConversionResult<Uint8Array> = tryFromHex(input, maxBytes);
+if (!parsed.ok) {
+  switch (parsed.error.code) {
+    case "oddLength":
+    case "invalidHex":
+    case "limitExceeded":
+      // handle a bad input value
+      break;
+    default:
+      // handle an invalid limit or other conversion failure
+      break;
+  }
+} else {
+  useBytes(parsed.value);
+}
+```
+
+Codes cover length arguments (`invalidLength`, `invalidWidth`, `lengthOverflow`,
+`sliceOutOfBounds`), malformed hex or ASCII spelling (`oddLength`, `invalidHex`, `notAscii`),
+size limits (`limitExceeded`, `invalidLimit`), and integer value range (`negativeValue`,
+`overflow`). All throwing functions still throw the same messages as before, now as
+`ByteConversionError` (a `RangeError` subclass), so existing `catch (error)` and
+`expect(...).toThrow(RangeError)` code keeps working. The wrappers are `tryFromHex`,
+`tryFromHexLength`, `tryToHexLength`, `tryFormatGroupedHex`, `tryConcatBytesLength`,
+`tryBigIntToBytes`, `tryBigIntToBytesLength`, `tryAsciiToBytes`, `tryAsciiToBytesLength` and
+`trySlice`.
