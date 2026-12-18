@@ -297,3 +297,69 @@ test("annotates multi-event transactions with known log roles and marks unrelate
   assert.equal(parsed.sufficientEvidenceOfPayout, false);
   assert.equal(parsed.summary.unrelatedCount, 1);
 });
+
+// Builds a complete 29-byte outbound note: version, 20-byte recipient, 8-byte nonce.
+function outboundNoteHex(recipientByte, nonce) {
+  const nonceBytes = Buffer.alloc(8);
+  nonceBytes.writeBigUInt64BE(nonce, 0);
+  return (
+    "0x" +
+    Buffer.concat([
+      Buffer.from([1]),
+      Buffer.alloc(20, recipientByte),
+      nonceBytes,
+    ]).toString("hex")
+  );
+}
+
+const SAME_AMOUNT_TOKEN_ID = `0x${"a".repeat(64)}`;
+const SAME_AMOUNT_COMMAND_ID = `0x${"e".repeat(64)}`;
+
+function sameAmountSource(note) {
+  return {
+    direction: "outbound",
+    note,
+    tokenId: SAME_AMOUNT_TOKEN_ID,
+    amount: "2500000",
+    commandId: SAME_AMOUNT_COMMAND_ID,
+  };
+}
+
+test("identical request amounts with different recipients keep distinct receipt notes", () => {
+  const noteA = outboundNoteHex(0x11, 7n);
+  const noteB = outboundNoteHex(0x22, 7n);
+  const recipientA = `0x${"11".repeat(20)}`;
+  const recipientB = `0x${"22".repeat(20)}`;
+
+  const candidate = (recipient) => ({
+    recipient,
+    tokenId: SAME_AMOUNT_TOKEN_ID,
+    amount: "2500000",
+    commandId: SAME_AMOUNT_COMMAND_ID,
+  });
+
+  const reportA = reconcileAxelarPayment(
+    sameAmountSource(noteA),
+    candidate(recipientA),
+  );
+  const reportB = reconcileAxelarPayment(
+    sameAmountSource(noteB),
+    candidate(recipientB),
+  );
+
+  // Same amount, but each exported report keeps its own recipient and note.
+  assert.equal(reportA.details.expectedAmount, reportB.details.expectedAmount);
+  assert.equal(reportA.details.expectedRecipient, recipientA);
+  assert.equal(reportB.details.expectedRecipient, recipientB);
+  assert.notEqual(reportA.rawReferences.rawNote, reportB.rawReferences.rawNote);
+  assert.equal(reportA.verified, true);
+  assert.equal(reportB.verified, true);
+
+  // A candidate paying the other recipient is not accepted for either note.
+  const crossed = reconcileAxelarPayment(
+    sameAmountSource(noteA),
+    candidate(recipientB),
+  );
+  assert.equal(crossed.verified, false);
+  assert.ok(crossed.discrepancies.some((d) => d.includes("recipient mismatch")));
+});
