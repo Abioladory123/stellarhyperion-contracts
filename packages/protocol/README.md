@@ -16,23 +16,24 @@ against itself.
 
 ## What is in here
 
-| Module        | What it is for                                                                         |
-| ------------- | -------------------------------------------------------------------------------------- |
-| `bytes`       | Hex, big endian integers, ascii, slicing that refuses a short read instead of clamping |
-| `routes`      | The four rails, their tag values, and what is true about each one                      |
-| `errors`      | Both chains' error vocabularies with a sentence of help per error                      |
-| `addresses`   | Stellar strkeys: parse, encode, and the two wire forms the rails want                  |
-| `notes`       | The notes Hyperion writes into a rail's payload so a delivery knows who it is for      |
-| `amounts`     | Fees, decimal conversion, and formatting that never touches a float                    |
-| `flow`        | Sliding flow windows, the same arithmetic both routers run                             |
-| `cctp`        | Reading CCTP V2 messages, which is all this side ever does with them                   |
-| `events`      | Typed, versioned inspection of one raw router event, Soroban XDR or EVM log            |
-| `wire-compat` | Wire layouts and error tables as data, and a breaking/compatible report between sets   |
-| `chains`      | Chains, rpc endpoints, explorers, CCTP domains, finality                               |
-| `quotes`      | Pricing a rail locally, so an app can render four of them while somebody types         |
-| `deployments` | Deployment records, and a loader that checks them instead of casting them              |
-| `registry`    | Assets and rail contracts per chain, with provenance attached                          |
-| `abi`         | Generated from the Foundry build, behind its own entry point                           |
+| Module              | What it is for                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------- |
+| `bytes`             | Hex, big endian integers, ascii, slicing that refuses a short read instead of clamping |
+| `routes`            | The four rails, their tag values, and what is true about each one                      |
+| `errors`            | Both chains' error vocabularies with a sentence of help per error                      |
+| `addresses`         | Stellar strkeys: parse, encode, and the two wire forms the rails want                  |
+| `notes`             | The notes Hyperion writes into a rail's payload so a delivery knows who it is for      |
+| `amounts`           | Fees, decimal conversion, and formatting that never touches a float                    |
+| `amount-comparison` | JSON-safe exact comparison of labeled serialized amounts without `number` coercion     |
+| `flow`              | Sliding flow windows, the same arithmetic both routers run                             |
+| `cctp`              | Reading CCTP V2 messages, which is all this side ever does with them                   |
+| `events`            | Typed, versioned inspection of one raw router event, Soroban XDR or EVM log            |
+| `wire-compat`       | Wire layouts and error tables as data, and a breaking/compatible report between sets   |
+| `chains`            | Chains, rpc endpoints, explorers, CCTP domains, finality                               |
+| `quotes`            | Pricing a rail locally, so an app can render four of them while somebody types         |
+| `deployments`       | Deployment records, and a loader that checks them instead of casting them              |
+| `registry`          | Assets and rail contracts per chain, with provenance attached                          |
+| `abi`               | Generated from the Foundry build, behind its own entry point                           |
 
 Explorer URL helpers use the supplied chain's explorer and family metadata directly. They can
 format a known chain fixture even when that chain is not enabled in the runtime registry; this
@@ -305,7 +306,10 @@ means crediting the wrong sub account rather than throwing.
 most of Europe, so a package that grouped digits here would be handing somebody a figure out by a
 factor of a thousand. Grouping is a presentation decision; `Intl.NumberFormat` in the app already
 knows whose conventions to use. What comes out of `formatUnits` goes straight back into
-`parseUnits` unchanged, which is what makes it safe to put in an input field.
+`parseUnits` unchanged, which is what makes it safe to put in an input field. For exact base-unit
+conversion, flooring, retained-remainder (`dust`), and fee-plus-conversion examples verified against
+the test fixture, see `docs/AMOUNT_ROUNDING_GRID.md` (and use `compareSerializedAmounts` or
+`parseSerializedAmount` when comparing labeled JSON amounts without coercing to `number`).
 
 ## The parity test
 

@@ -45,6 +45,7 @@ export * from "./timelock.js";
 
 // Fees, decimal conversion, and formatting that never touches a float.
 export * from "./amounts.js";
+export * from "./amount-comparison.js";
 
 // Sliding flow windows, the same arithmetic both routers run.
 export * from "./flow.js";
