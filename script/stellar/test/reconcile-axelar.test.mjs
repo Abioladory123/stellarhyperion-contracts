@@ -363,3 +363,30 @@ test("identical request amounts with different recipients keep distinct receipt 
   assert.equal(crossed.verified, false);
   assert.ok(crossed.discrepancies.some((d) => d.includes("recipient mismatch")));
 });
+
+test("gas quote is recorded as an observation and never changes verification", () => {
+  const fixture = JSON.parse(
+    readFileSync(join(FIXTURES_DIR, "verified", "evidence.json"), "utf8"),
+  );
+
+  // No quote: the observation is null and the verdict is unchanged.
+  const withoutQuote = reconcileAxelarEvidence(fixture);
+  assert.equal(withoutQuote.observations.gasQuote, null);
+  assert.equal(withoutQuote.verified, true);
+
+  // With a quote: it is copied as an observation and still not a verification result.
+  const quoted = structuredClone(fixture);
+  quoted.sourceIntent.gasQuote = {
+    amount: "1200000",
+    token: "native",
+    provider: "fixture-gas-service",
+  };
+  const withQuote = reconcileAxelarEvidence(quoted);
+  assert.equal(withQuote.observations.gasQuote.origin, "source");
+  assert.equal(withQuote.observations.gasQuote.observationOnly, true);
+  assert.equal(withQuote.observations.gasQuote.amount, "1200000");
+  assert.equal(withQuote.verified, withoutQuote.verified);
+  assert.deepEqual(withQuote.agreements, withoutQuote.agreements);
+  assert.deepEqual(withQuote.discrepancies, withoutQuote.discrepancies);
+  assert.equal(withQuote.executionProofVerified, false);
+});
