@@ -1,0 +1,4 @@
+{
+  "queued": { "id": 7, "method": "SetFeeBps", "queuedAt": 1000, "eta": 4600 },
+  "deployment": { "network": "stellar-testnet", "router": "CROUTERFIXTURE" }
+}
