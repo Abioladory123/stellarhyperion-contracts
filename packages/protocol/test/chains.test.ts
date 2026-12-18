@@ -11,6 +11,7 @@ import {
   chainByCctpDomain,
   chainByEvmId,
   chainByKey,
+  chainKeyFromId,
   chainsFor,
   evmChainsFor,
   finalitySeconds,
@@ -209,6 +210,107 @@ describe("explorer links", () => {
     for (const key of CHAIN_KEYS) {
       const url = txUrl(chain(key), "deadbeef");
       expect(url.slice("https://".length)).not.toContain("//");
+    }
+  });
+});
+
+describe("display labels shared across networks", () => {
+  // The explorer label already collides today: mainnet and testnet entries for the same
+  // family point at the same explorer brand. Relabelling the chain name and short name
+  // to match as well must not merge the two records, because selection is by canonical
+  // key, chain id and network-scoped CCTP domain, never by what is shown on screen.
+  const pairs = [
+    { label: "Ethereum", mainnet: "ethereum", testnet: "sepolia" },
+    { label: "Base", mainnet: "base", testnet: "base-sepolia" },
+    { label: "Arc", mainnet: "arc", testnet: "arc-testnet" },
+  ] as const;
+
+  it("selects by canonical identity when name, short name and explorer label all collide", () => {
+    for (const { label, mainnet, testnet } of pairs) {
+      const main = chain(mainnet);
+      const test = chain(testnet);
+      expect(main.explorer.name).toBe(test.explorer.name);
+
+      const records = [main, test].map((entry) => ({
+        ...entry,
+        name: label,
+        shortName: label,
+        explorer: { ...entry.explorer, name: label },
+      }));
+      expect(records[0]?.name).toBe(records[1]?.name);
+      expect(records[0]?.shortName).toBe(records[1]?.shortName);
+      expect(records[0]?.explorer.name).toBe(records[1]?.explorer.name);
+
+      // The shared label itself is not a key and selects nothing.
+      expect(isChainKey(label)).toBe(false);
+      expect(chainByKey(label)).toBeNull();
+
+      expect(chainByKey(mainnet)).toBe(main);
+      expect(chainByKey(testnet)).toBe(test);
+      expect(main).not.toBe(test);
+      expect(main.network).toBe("mainnet");
+      expect(test.network).toBe("testnet");
+      expect(chainsFor("mainnet")).toContain(main);
+      expect(chainsFor("mainnet")).not.toContain(test);
+      expect(chainsFor("testnet")).toContain(test);
+      expect(chainsFor("testnet")).not.toContain(main);
+
+      // Same CCTP domain on both sides, separated only by the network argument.
+      expect(main.cctpDomain).not.toBeNull();
+      expect(test.cctpDomain).toBe(main.cctpDomain);
+      if (main.cctpDomain === null) throw new Error(`${mainnet} should have a CCTP domain`);
+      const domain = main.cctpDomain;
+      expect(chainByCctpDomain(domain, "mainnet")?.key).toBe(mainnet);
+      expect(chainByCctpDomain(domain, "testnet")?.key).toBe(testnet);
+
+      // Wallet-reported chain ids stay distinct and resolve back to the right key.
+      expect(evm(mainnet).chainId).not.toBe(evm(testnet).chainId);
+      expect(chainByEvmId(evm(mainnet).chainId)?.key).toBe(mainnet);
+      expect(chainByEvmId(evm(testnet).chainId)?.key).toBe(testnet);
+      expect(chainKeyFromId(evm(mainnet).chainId)).toBe(mainnet);
+      expect(chainKeyFromId(evm(testnet).chainId)).toBe(testnet);
+    }
+  });
+
+  it("keeps the Stellar pair apart by passphrase when their explorer label collides", () => {
+    const main = chain("stellar");
+    const test = chain("stellar-testnet");
+    expect(main.explorer.name).toBe(test.explorer.name);
+    expect(main.cctpDomain).toBe(test.cctpDomain);
+    expect(chainByCctpDomain(27, "mainnet")?.key).toBe("stellar");
+    expect(chainByCctpDomain(27, "testnet")?.key).toBe("stellar-testnet");
+    if (isStellarChain(main) && isStellarChain(test)) {
+      expect(main.networkPassphrase).not.toBe(test.networkPassphrase);
+    } else {
+      throw new Error("both Stellar entries should narrow to StellarChain");
+    }
+  });
+
+  it("serializes colliding records without merging their canonical identities", () => {
+    for (const { label, mainnet, testnet } of pairs) {
+      const records = [chain(mainnet), chain(testnet)].map((entry) => ({
+        ...entry,
+        name: label,
+        shortName: label,
+        explorer: { ...entry.explorer, name: label },
+      }));
+      const restored = JSON.parse(JSON.stringify(records)) as typeof records;
+      expect(restored.map((entry) => entry.name)).toEqual([label, label]);
+      expect(restored.map((entry) => entry.key)).toEqual([mainnet, testnet]);
+      expect(restored.map((entry) => entry.network)).toEqual(["mainnet", "testnet"]);
+      expect(restored[0]?.axelarName).not.toBe(restored[1]?.axelarName);
+      expect(restored[0]?.explorer.baseUrl).not.toBe(restored[1]?.explorer.baseUrl);
+
+      // A consumer that persists only the canonical selection restores the same chain
+      // from each record, even though both displayed the same label when saved.
+      const saved = JSON.parse(
+        JSON.stringify(restored.map((entry) => ({ key: entry.key, network: entry.network }))),
+      ) as { key: string; network: string }[];
+      for (const selection of saved) {
+        const selected = chainByKey(selection.key);
+        expect(selected?.key).toBe(selection.key);
+        expect(selected?.network).toBe(selection.network);
+      }
     }
   });
 });
