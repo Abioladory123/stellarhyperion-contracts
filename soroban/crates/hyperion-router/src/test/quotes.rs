@@ -374,3 +374,77 @@ fn a_quote_reports_exceeds_route_limit_when_amount_is_too_high() {
     assert!(q_ok.available);
     assert_eq!(q_ok.reason, 0);
 }
+
+#[test]
+fn after_idle_windows_elapse_first_fresh_quote_restores_headroom_per_route() {
+    let w = World::new();
+    let window = DEFAULT_FLOW_WINDOW_LEDGERS; // or w's configured flow_window_ledgers
+
+    let before = quote_for(
+        &w.router()
+            .quote_routes(&w.token_id, &HUNDRED, &EVM_DECIMALS),
+        RouteKind::Cctp,
+    );
+    assert_eq!(before.flow_available, FLOW_LIMIT);
+
+    // Use capacity on CCTP only.
+    w.router().bridge_out(
+        &w.user,
+        &OutboundRequest {
+            token: w.token_id.clone(),
+            amount: HUNDRED,
+            route: RouteKind::Cctp,
+            destination: Destination {
+                chain: w.ethereum(),
+                address: evm_destination(&w.env, 0x42),
+                mapping_revision: 0,
+            },
+            destination_decimals: EVM_DECIMALS,
+            min_destination_amount: 0,
+        },
+    );
+
+    let mid = quote_for(
+        &w.router()
+            .quote_routes(&w.token_id, &HUNDRED, &EVM_DECIMALS),
+        RouteKind::Cctp,
+    );
+    assert!(mid.flow_available < FLOW_LIMIT);
+
+    // Sibling route usage isolation: Allbridge headroom unchanged.
+    assert_eq!(
+        quote_for(
+            &w.router()
+                .quote_routes(&w.token_id, &HUNDRED, &EVM_DECIMALS),
+            RouteKind::Allbridge,
+        )
+        .flow_available,
+        FLOW_LIMIT
+    );
+
+    // Advance ledger across multiple idle policy windows (injected time).
+    let start = w.env.ledger().sequence();
+    w.env.ledger().with_mut(|li| {
+        li.sequence_number = start + window.saturating_mul(3);
+    });
+
+    let fresh = quote_for(
+        &w.router()
+            .quote_routes(&w.token_id, &HUNDRED, &EVM_DECIMALS),
+        RouteKind::Cctp,
+    );
+    // First quote after quiet windows: headroom back to full for that route.
+    assert_eq!(fresh.flow_available, FLOW_LIMIT);
+    assert!(fresh.available);
+
+    // Other route still isolated / full.
+    assert_eq!(
+        quote_for(
+            &w.router()
+                .quote_routes(&w.token_id, &HUNDRED, &EVM_DECIMALS),
+            RouteKind::Allbridge,
+        )
+        .flow_available,
+        FLOW_LIMIT
+    );
+            }
