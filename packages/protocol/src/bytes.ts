@@ -177,6 +177,9 @@ export function bytesToBigInt(bytes: Uint8Array): bigint {
  * turns a muxed sub account id into somebody else's sub account id.
  */
 export function bigIntToBytes(value: bigint, length: number): Uint8Array {
+  if (!Number.isSafeInteger(length) || length < 0) {
+    throw new RangeError(`byte width must be a non-negative safe integer, got ${String(length)}`);
+  }
   if (value < 0n) throw new RangeError("negative values have no place on this wire");
   const out = new Uint8Array(length);
   let remaining = value;
