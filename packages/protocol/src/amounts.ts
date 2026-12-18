@@ -177,18 +177,27 @@ export function parseUnits(value: string, decimals: number): bigint {
   return BigInt(`${wholeText === "" ? "0" : wholeText}${padded}`);
 }
 
+export type AmountInputResult =
+  | { readonly status: "incomplete" }
+  | { readonly status: "valid"; readonly amount: bigint };
+
 /**
  * The same thing, for text a person is typing or pasting.
  *
- * Trims, and drops the grouping separators a copied figure arrives with, then hands the result to
- * the strict parser. Only separators that cannot be a decimal point are removed: a space, a
+ * Trims and drops grouping separators a copied figure arrives with, then hands complete drafts to
+ * the strict parser. Empty drafts and a trailing decimal point remain incomplete instead of
+ * becoming an amount. Only separators that cannot be a decimal point are removed: a space, a
  * narrow no break space, an apostrophe and an underscore. A comma and a full stop are both a
  * decimal point somewhere, so guessing which one somebody meant in "1,234" is a guess about
  * whether they want one dollar or a thousand, and a bridge does not get to guess that.
  */
-export function parseAmountInput(value: string, decimals: number): bigint {
+export function parseAmountInput(value: string, decimals: number): AmountInputResult {
+  assertDecimals(decimals);
   const tidied = value.trim().replace(/[\s\u202f\u00a0'_]/g, "");
-  return parseUnits(tidied, decimals);
+  if (tidied === "" || /^\d*\.$/.test(tidied)) {
+    return { status: "incomplete" };
+  }
+  return { status: "valid", amount: parseUnits(tidied, decimals) };
 }
 
 function assertDecimals(decimals: number): void {
