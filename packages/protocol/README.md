@@ -34,6 +34,10 @@ against itself.
 | `registry`    | Assets and rail contracts per chain, with provenance attached                          |
 | `abi`         | Generated from the Foundry build, behind its own entry point                           |
 
+Explorer URL helpers use the supplied chain's explorer and family metadata directly. They can
+format a known chain fixture even when that chain is not enabled in the runtime registry; this
+does not add it to supported chain lists or routing capabilities.
+
 ```ts
 import { parseStellarAddress, planQuotes, formatUnits } from "@hyperion/protocol";
 import { hyperionRouterAbi } from "@hyperion/protocol/abi";
