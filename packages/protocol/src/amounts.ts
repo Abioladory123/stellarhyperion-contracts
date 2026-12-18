@@ -200,6 +200,132 @@ export function parseAmountInput(value: string, decimals: number): AmountInputRe
   return { status: "valid", amount: parseUnits(tidied, decimals) };
 }
 
+/** Planning-only precision conversion metadata exposed on quotes. */
+export interface PrecisionMetadata {
+  readonly inputDecimals: number;
+  readonly resultDecimals: number;
+  readonly scale: bigint;
+  readonly direction: "identity" | "widen" | "narrow";
+}
+
+/**
+ * Describe the precision relationship and exact integer scale between an input precision and a
+ * normalized result precision. Pure metadata for planning and inspection.
+ */
+export function describePrecisionScale(
+  inputDecimals: number,
+  resultDecimals: number,
+): PrecisionMetadata {
+  assertDecimals(inputDecimals);
+  assertDecimals(resultDecimals);
+  if (inputDecimals === resultDecimals) {
+    return { inputDecimals, resultDecimals, scale: 1n, direction: "identity" };
+  }
+  if (resultDecimals > inputDecimals) {
+    return {
+      inputDecimals,
+      resultDecimals,
+      scale: pow10(resultDecimals - inputDecimals),
+      direction: "widen",
+    };
+  }
+  return {
+    inputDecimals,
+    resultDecimals,
+    scale: pow10(inputDecimals - resultDecimals),
+    direction: "narrow",
+  };
+}
+
+export type DisplayRoundingMode = "trunc" | "floor" | "ceil" | "half-up" | "half-even";
+
+export interface FormatTokenDisplayOptions {
+  readonly minFractionDigits?: number;
+  readonly maxFractionDigits?: number;
+  readonly roundingMode?: DisplayRoundingMode;
+}
+
+/**
+ * Opt-in token display formatter with minimum fractional padding and explicit rounding mode.
+ *
+ * Uses pure `bigint` integer arithmetic so carry across display boundaries (for example rounding
+ * `1.9999999` to 6 decimal places -> `"2.000000"`) never touches floating-point math. The
+ * canonical `formatUnits` helper remains unchanged and strictly truncating.
+ */
+export function formatTokenDisplay(
+  amount: bigint,
+  decimals: number,
+  options: FormatTokenDisplayOptions = {},
+): string {
+  assertDecimals(decimals);
+  const maxFractionDigits = options.maxFractionDigits ?? decimals;
+  const minFractionDigits = options.minFractionDigits ?? 0;
+  const roundingMode = options.roundingMode ?? "trunc";
+
+  if (!Number.isInteger(maxFractionDigits) || maxFractionDigits < 0 || maxFractionDigits > MAX_DECIMALS) {
+    fail("InvalidDecimals", `${String(maxFractionDigits)} is not a valid maxFractionDigits`);
+  }
+  if (!Number.isInteger(minFractionDigits) || minFractionDigits < 0 || minFractionDigits > maxFractionDigits) {
+    fail(
+      "InvalidDecimals",
+      `minFractionDigits (${String(minFractionDigits)}) must be between 0 and maxFractionDigits (${String(maxFractionDigits)})`,
+    );
+  }
+
+  const negative = amount < 0n;
+  const magnitude = negative ? -amount : amount;
+  let scaled: bigint;
+
+  if (maxFractionDigits >= decimals) {
+    scaled = magnitude * pow10(maxFractionDigits - decimals);
+  } else {
+    const dropFactor = pow10(decimals - maxFractionDigits);
+    const quotient = magnitude / dropFactor;
+    const remainder = magnitude % dropFactor;
+    let roundUp = false;
+
+    if (remainder !== 0n) {
+      switch (roundingMode) {
+        case "trunc":
+          roundUp = false;
+          break;
+        case "floor":
+          roundUp = negative;
+          break;
+        case "ceil":
+          roundUp = !negative;
+          break;
+        case "half-up":
+          roundUp = remainder * 2n >= dropFactor;
+          break;
+        case "half-even": {
+          const cmp = remainder * 2n;
+          if (cmp > dropFactor) {
+            roundUp = true;
+          } else if (cmp === dropFactor) {
+            roundUp = quotient % 2n === 1n;
+          }
+          break;
+        }
+      }
+    }
+    scaled = roundUp ? quotient + 1n : quotient;
+  }
+
+  const displayDivisor = pow10(maxFractionDigits);
+  const whole = scaled / displayDivisor;
+  const fraction = scaled % displayDivisor;
+
+  let fractionText = maxFractionDigits === 0 ? "" : fraction.toString().padStart(maxFractionDigits, "0");
+  fractionText = fractionText.replace(/0+$/, "");
+  if (fractionText.length < minFractionDigits) {
+    fractionText = fractionText.padEnd(minFractionDigits, "0");
+  }
+
+  const body = fractionText.length === 0 ? whole.toString() : `${whole.toString()}.${fractionText}`;
+  return negative && scaled !== 0n ? `-${body}` : body;
+}
+
 function assertDecimals(decimals: number): void {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > MAX_DECIMALS) {
     fail("InvalidDecimals", `${String(decimals)} is not a token precision`);

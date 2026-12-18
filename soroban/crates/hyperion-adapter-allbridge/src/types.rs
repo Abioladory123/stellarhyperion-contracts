@@ -85,6 +85,17 @@ pub struct RecoveryDecision {
     pub record: OutboundRecord,
 }
 
+/// Native gas-float solvency view for Allbridge relay operations, kept separate from token liabilities.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GasFloatSolvency {
+    pub current_float: i128,
+    pub committed_spending: i128,
+    pub minimum_required: i128,
+    pub available_headroom: i128,
+    pub is_solvent: bool,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InboundIntent {

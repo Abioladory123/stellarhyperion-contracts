@@ -618,3 +618,40 @@ describe("additive V2 source debit schema", () => {
     );
   });
 });
+
+describe("structured quote precision metadata (Issue #329)", () => {
+  it("reports identity, narrow, and widen scales across same-precision and mixed-precision routes", () => {
+    const same = planQuote(
+      { ...request, route: RouteKind.Cctp, destinationDecimals: 7 },
+      snapshot({ tokenDecimals: 7 }),
+    );
+    expect(same.precision).toEqual({
+      inputDecimals: 7,
+      resultDecimals: 7,
+      scale: 1n,
+      direction: "identity",
+    });
+
+    const narrow = planQuote(
+      { ...request, route: RouteKind.Cctp, destinationDecimals: 6 },
+      snapshot({ tokenDecimals: 7 }),
+    );
+    expect(narrow.precision).toEqual({
+      inputDecimals: 7,
+      resultDecimals: 6,
+      scale: 10n,
+      direction: "narrow",
+    });
+
+    const widen = planQuote(
+      { ...request, route: RouteKind.AxelarIts, destinationDecimals: 18 },
+      snapshot({ tokenDecimals: 7 }),
+    );
+    expect(widen.precision).toEqual({
+      inputDecimals: 7,
+      resultDecimals: 18,
+      scale: 10n ** 11n,
+      direction: "widen",
+    });
+  });
+});

@@ -537,3 +537,44 @@ fn asserted_provider_failure_never_authorizes_retry_or_overwrites_original_sourc
         record
     );
 }
+
+#[test]
+fn gas_float_solvency_tracks_float_committed_spending_and_rolls_back_failed_dispatch() {
+    let w = World::new();
+
+    // Initially solvent with zero committed spending.
+    let initial = w.adapter().gas_float_solvency(&w.ethereum());
+    assert_eq!(initial.current_float, GAS_FLOAT);
+    assert_eq!(initial.committed_spending, 0);
+    assert_eq!(initial.minimum_required, RELAY_COST as i128);
+    assert_eq!(initial.available_headroom, GAS_FLOAT - RELAY_COST as i128);
+    assert!(initial.is_solvent);
+
+    // Failed provider dispatch must NOT increment committed_spending.
+    w.bridge().set_can_swap(&false);
+    assert!(w
+        .router()
+        .try_bridge_out(&w.user, &w.request(HUNDRED))
+        .is_err());
+    let after_fail = w.adapter().gas_float_solvency(&w.ethereum());
+    assert_eq!(after_fail.committed_spending, 0);
+    assert_eq!(after_fail.current_float, GAS_FLOAT);
+
+    // Successful dispatch consumes float and records committed spending separately from tokens.
+    w.bridge().set_can_swap(&true);
+    w.router().bridge_out(&w.user, &w.request(HUNDRED));
+    let after_ok = w.adapter().gas_float_solvency(&w.ethereum());
+    assert_eq!(after_ok.current_float, GAS_FLOAT - RELAY_COST as i128);
+    assert_eq!(after_ok.committed_spending, RELAY_COST as i128);
+
+    // Insufficient float is reported before outbound dispatch.
+    let drain = after_ok.current_float - (RELAY_COST as i128 - 1);
+    w.adapter().withdraw_gas(&w.treasury, &drain);
+    let insolvent = w.adapter().gas_float_solvency(&w.ethereum());
+    assert!(!insolvent.is_solvent);
+    assert_eq!(insolvent.available_headroom, 0);
+    assert_eq!(
+        w.router().try_bridge_out(&w.user, &w.request(HUNDRED)),
+        Err(Ok(HyperionError::GasFloatTooLow))
+    );
+}
