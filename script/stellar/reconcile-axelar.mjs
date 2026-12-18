@@ -144,6 +144,23 @@ function normalizeHex32(value) {
     ? clean.toLowerCase()
     : "";
 }
+// Optional gas quote provenance (for example `{ amount, token, provider,
+// observedAt }`) copied from the source or candidate as an observation only.
+// It never feeds `verified`, `agreements` or `discrepancies`, and it is `null`
+// when no quote was supplied.
+function observeGasQuote(source, candidate) {
+  for (const [origin, holder] of [
+    ["source", source],
+    ["candidate", candidate],
+  ]) {
+    const quote = holder?.gasQuote;
+    if (quote !== null && typeof quote === "object" && !Array.isArray(quote)) {
+      return { origin, observationOnly: true, ...quote };
+    }
+  }
+  return null;
+}
+
 function paymentIdentity(value, direction) {
   if (direction === "outbound") return normalizeHex32(value);
   return typeof value === "string" &&
@@ -410,6 +427,7 @@ export function reconcileAxelarPayment(source, candidate) {
     discrepancies,
     agreements,
     rawReferences,
+    observations: { gasQuote: observeGasQuote(source, candidate) },
     details: {
       expectedRecipient,
       candidateRecipient,
@@ -455,6 +473,7 @@ export function reconcileAxelarEvidence(evidence) {
       discrepancies: ["missing source intent in evidence"],
       agreements: [],
       rawReferences: evidence.rawReferences ?? {},
+      observations: { gasQuote: null },
       details: {},
     };
   }

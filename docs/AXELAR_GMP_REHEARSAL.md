@@ -38,3 +38,20 @@ forge test --match-contract AxelarItsAdapterTest \
 The gas-service failure fixtures revert after mutating the local receipt. They verify first-message
 binding and reverse-map rollback, preserved cumulative spend and binding on a later failed top-up,
 unchanged sender/provider native balances, and a successful retry after removing the fault.
+
+## Gas payment versus recipient payout
+
+A local rehearsal moves two independent things, and they must not be added together or read as one amount.
+The values below are illustrative fixture numbers, not live Axelar data.
+
+| Flow | Asset identity | Example amount | What it pays for | Where it shows up |
+| --- | --- | --- | --- | --- |
+| Gas payment | The chain's native asset, paid by the sender | `1_200_000` | Network-fee / gas budget for the Axelar ITS message | `axelar_gas_payment` event role (`pay_gas`) |
+| Protocol fee | The dispatched representation token, taken by the router | `25_000` | The router's token protocol fee, credited to the treasury | Router outbound accounting |
+| Recipient payout | The representation token named by `tokenId` | `2_500_000` | The amount delivered to the note's recipient | `axelar_its_transfer` event role (`InterchainTransfer`) |
+
+How to read it:
+
+- The gas payment is spent from the sender's native balance. It buys delivery of the message and is never part of the recipient's token amount.
+- Only the representation-token amount, matched on `tokenId`, recipient and `commandId`, counts as payout evidence in `reconcile-axelar.mjs`.
+- A gas payment event proves that gas was paid for a message. It does not prove the recipient was paid, which is why `--annotate` reports `sufficientEvidenceOfPayout: false` for every event.
