@@ -9,6 +9,7 @@ import {
   concatBytes,
   concatBytesLength,
   equalBytes,
+  formatGroupedHex,
   fromHex,
   fromHexLength,
   slice,
@@ -58,6 +59,52 @@ describe("hex", () => {
 
   it("refuses a character that is not hex", () => {
     expect(() => fromHex("0xzz")).toThrow();
+  });
+});
+
+describe("grouped hex for diagnostics", () => {
+  const sample = new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0x01, 0x02]);
+
+  it("groups four bytes at a time by default, short last group included", () => {
+    expect(formatGroupedHex(sample)).toBe("0xdeadbeef 0102");
+    expect(formatGroupedHex(new Uint8Array())).toBe("0x");
+    expect(formatGroupedHex(new Uint8Array([0x05]))).toBe("0x05");
+  });
+
+  it("takes a different group size when asked", () => {
+    expect(formatGroupedHex(sample, { bytesPerGroup: 2 })).toBe("0xdead beef 0102");
+    expect(formatGroupedHex(sample, { bytesPerGroup: 1 })).toBe("0xde ad be ef 01 02");
+    expect(formatGroupedHex(sample, { bytesPerGroup: 16 })).toBe("0xdeadbeef0102");
+  });
+
+  it("shows every byte in order, and leaves the canonical encoding alone", () => {
+    const all = new Uint8Array(256);
+    for (let i = 0; i < 256; i += 1) all[i] = i;
+    const stripped = formatGroupedHex(all).slice(2).replaceAll(" ", "");
+    expect(stripped).toBe(toHex(all).slice(2));
+    expect(fromHex(stripped)).toEqual(all);
+    // Grouping is for eyes only. The value that goes on chain is still the plain hex.
+    expect(toHex(sample)).toBe("0xdeadbeef0102");
+    expect(sample).toEqual(new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0x01, 0x02]));
+  });
+
+  it("truncates only when told to, and says how many bytes it left out", () => {
+    expect(formatGroupedHex(sample, { maxBytes: 4 })).toBe("0xdeadbeef … (+2 more bytes)");
+    expect(formatGroupedHex(sample, { maxBytes: 5 })).toBe("0xdeadbeef 01 … (+1 more byte)");
+    // A cut inside a group shows a short group, not a padded or reordered one.
+    expect(formatGroupedHex(sample, { maxBytes: 3 })).toBe("0xdeadbe … (+3 more bytes)");
+    expect(formatGroupedHex(sample, { maxBytes: 0 })).toBe("0x … (+6 more bytes)");
+    // A budget that covers the input is not a truncation, so there is no suffix to misread.
+    expect(formatGroupedHex(sample, { maxBytes: 6 })).toBe("0xdeadbeef 0102");
+    expect(formatGroupedHex(sample, { maxBytes: 64 })).toBe("0xdeadbeef 0102");
+  });
+
+  it("refuses group and budget sizes that are not whole byte counts", () => {
+    expect(() => formatGroupedHex(sample, { bytesPerGroup: 0 })).toThrow();
+    expect(() => formatGroupedHex(sample, { bytesPerGroup: -2 })).toThrow();
+    expect(() => formatGroupedHex(sample, { bytesPerGroup: 1.5 })).toThrow();
+    expect(() => formatGroupedHex(sample, { maxBytes: -1 })).toThrow();
+    expect(() => formatGroupedHex(sample, { maxBytes: 2.5 })).toThrow();
   });
 });
 
