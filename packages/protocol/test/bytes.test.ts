@@ -1,17 +1,36 @@
 import { describe, expect, it } from "vitest";
 import {
   asciiToBytes,
+  asciiToBytesLength,
   bigIntToBytes,
+  bigIntToBytesLength,
   bytesToAscii,
   bytesToBigInt,
   concatBytes,
+  concatBytesLength,
   equalBytes,
   fromHex,
+  fromHexLength,
   slice,
   toHex,
+  toHexLength,
 } from "../src/bytes.js";
 
 describe("hex", () => {
+  it("estimates prefixed hex and decoded byte lengths without changing the encodings", () => {
+    const empty = new Uint8Array();
+    const fixedWidth = new Uint8Array([0x01, 0x23, 0xab, 0xff]);
+
+    expect(toHexLength(empty.length)).toBe(toHex(empty).length);
+    expect(toHexLength(fixedWidth.length)).toBe(toHex(fixedWidth).length);
+    expect(fromHexLength("0x")).toBe(fromHex("0x").length);
+    expect(fromHexLength("0x0123abff")).toBe(fromHex("0x0123abff").length);
+    expect(fromHexLength("abcd", 2)).toBe(fromHex("abcd", 2).length);
+    expect(() => fromHexLength("0xabc")).toThrow();
+    expect(() => fromHexLength("0xzz")).toThrow();
+    expect(() => fromHexLength("0x0102", 1)).toThrow();
+  });
+
   it("round trips every byte value", () => {
     const all = new Uint8Array(256);
     for (let i = 0; i < 256; i += 1) all[i] = i;
@@ -43,6 +62,14 @@ describe("hex", () => {
 });
 
 describe("big endian integers", () => {
+  it("estimates fixed-width integer output after checking the value fits", () => {
+    expect(bigIntToBytesLength(0n, 0)).toBe(bigIntToBytes(0n, 0).length);
+    expect(bigIntToBytesLength(0x0123456789abcdefn, 8)).toBe(
+      bigIntToBytes(0x0123456789abcdefn, 8).length,
+    );
+    expect(() => bigIntToBytesLength(256n, 1)).toThrow();
+  });
+
   it("reads and writes the same value", () => {
     const value = 0x0123456789abcdefn;
     expect(bytesToBigInt(bigIntToBytes(value, 8))).toBe(value);
@@ -72,6 +99,18 @@ describe("big endian integers", () => {
 });
 
 describe("plumbing", () => {
+  it("estimates concatenated and ASCII byte lengths", () => {
+    const first = new Uint8Array([1, 2]);
+    const second = new Uint8Array([3, 4, 5]);
+    expect(concatBytesLength()).toBe(concatBytes().length);
+    expect(concatBytesLength(first, new Uint8Array(), second)).toBe(
+      concatBytes(first, new Uint8Array(), second).length,
+    );
+    expect(asciiToBytesLength("")).toBe(asciiToBytes("").length);
+    expect(asciiToBytesLength("GA5ZYIIV")).toBe(asciiToBytes("GA5ZYIIV").length);
+    expect(() => asciiToBytesLength("café")).toThrow();
+  });
+
   it("concatenates in order", () => {
     const joined = concatBytes(new Uint8Array([1]), new Uint8Array(), new Uint8Array([2, 3]));
     expect(joined).toEqual(new Uint8Array([1, 2, 3]));
