@@ -639,3 +639,23 @@ compatible change such as an appended error, regenerate it with
 alongside the change. A breaking change needs a new schema version and a coordinated rollout
 across the contracts and the SDK. The active deployment is still Stellar Testnet outbound ITS/CCTP,
 and EVM and other rail schemas stay reference data until those rails are independently validated.
+
+## Chain registry diff
+
+`compareChainRegistries(before, after)` reports changes to a chain's labels (`name` and
+`shortName`), its alias (`axelarName`) and its explorer fields, grouped by environment
+(mainnet, then testnet) and then by field. A move between environments is reported as a
+`network` change, so it cannot hide by regrouping the chain. Either side may be a partial
+snapshot, so a chain that was added or removed shows up field by field, with `null` for the
+absent side. The report is plain data in a fixed order whatever order the snapshots list
+their entries in, and `formatRegistryDiffReport` renders it one change per line for a CI log:
+
+```ts
+const report = compareChainRegistries(baseline, CHAINS);
+if (report.total > 0) console.log(formatRegistryDiffReport(report));
+```
+
+Deployment contract addresses are not in this report. `compareDeploymentSets` covers
+deployment records separately, so a label edit never reads as a trust change and an address
+change never hides among label edits. Routing facts such as rpc endpoints, chain ids and
+CCTP domains are left out for the same reason.

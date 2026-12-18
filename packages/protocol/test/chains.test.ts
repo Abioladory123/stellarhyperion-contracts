@@ -12,8 +12,10 @@ import {
   chainByEvmId,
   chainByKey,
   chainsFor,
+  compareChainRegistries,
   evmChainsFor,
   finalitySeconds,
+  formatRegistryDiffReport,
   isChainKey,
   isEvmChain,
   isStellarChain,
@@ -21,6 +23,13 @@ import {
   txUrl,
 } from "../src/chains.js";
 import { C_ADDR, G_ADDR } from "./fixtures.js";
+
+/** Narrow to a Stellar chain, so a test can read a field only that family has. */
+function stellar(key: Parameters<typeof chain>[0]) {
+  const entry = chain(key);
+  if (!isStellarChain(entry)) throw new Error(`${key} is not a Stellar chain`);
+  return entry;
+}
 
 /** Narrow to an EVM chain, so a test can read a field only that family has. */
 function evm(key: Parameters<typeof chain>[0]) {
@@ -218,5 +227,186 @@ describe("finality", () => {
     for (const key of CHAIN_KEYS) {
       expect(finalitySeconds(chain(key))).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("registry diff", () => {
+  it("reports no changes for the registry against itself", () => {
+    const report = compareChainRegistries(CHAINS, CHAINS);
+    expect(report).toEqual({ total: 0, changes: [], groups: [] });
+    expect(formatRegistryDiffReport(report)).toBe(
+      "registry diff: no label, alias, explorer or environment changes\n",
+    );
+  });
+
+  it("groups label, alias and explorer changes by environment and then by field", () => {
+    const before = { sepolia: CHAINS.sepolia, base: CHAINS.base, stellar: CHAINS.stellar };
+    const after = {
+      stellar: { ...stellar("stellar"), shortName: "Stellar main" },
+      base: { ...evm("base"), name: "Base Chain" },
+      sepolia: {
+        ...evm("sepolia"),
+        axelarName: null,
+        explorer: { ...CHAINS.sepolia.explorer, baseUrl: "https://sepolia.example.invalid" },
+      },
+    };
+    const report = compareChainRegistries(before, after);
+
+    expect(report.total).toBe(4);
+    expect(report.groups.map((group) => group.environment)).toEqual(["mainnet", "testnet"]);
+    expect(report.groups[0]?.fields.map((group) => group.field)).toEqual(["name", "shortName"]);
+    expect(report.groups[1]?.fields.map((group) => group.field)).toEqual([
+      "axelarName",
+      "explorer.baseUrl",
+    ]);
+    expect(report.changes.map((change) => change.category)).toEqual([
+      "label",
+      "label",
+      "alias",
+      "explorer",
+    ]);
+    expect(formatRegistryDiffReport(report)).toBe(
+      [
+        "registry diff: 4 label, alias, explorer or environment changes",
+        "mainnet",
+        "  name",
+        '    base: "Base" -> "Base Chain"',
+        "  shortName",
+        '    stellar: "Stellar" -> "Stellar main"',
+        "testnet",
+        "  axelarName",
+        '    sepolia: "ethereum-sepolia" -> absent',
+        "  explorer.baseUrl",
+        '    sepolia: "https://sepolia.etherscan.io" -> "https://sepolia.example.invalid"',
+        "",
+      ].join("\n"),
+    );
+    // Plain data only, so CI can keep the report as JSON and assert on it later.
+    expect(JSON.parse(JSON.stringify(report)) as unknown).toEqual(report);
+  });
+
+  it("is deterministic whatever order either snapshot lists its entries in", () => {
+    const changed = {
+      base: { ...evm("base"), name: "Base Chain" },
+      arc: { ...evm("arc"), axelarName: "arc" },
+      sepolia: { ...evm("sepolia"), shortName: "Sepolia test" },
+    };
+    const reversed = { sepolia: changed.sepolia, arc: changed.arc, base: changed.base };
+    expect(compareChainRegistries(CHAINS, reversed)).toEqual(
+      compareChainRegistries(CHAINS, changed),
+    );
+  });
+
+  it("reports an added chain field by field and leaves its absent values out", () => {
+    const report = compareChainRegistries({}, { arc: CHAINS.arc });
+    // Arc has no Axelar alias and no explorer contract path, so neither is an addition.
+    expect(report.changes.map((change) => change.field)).toEqual([
+      "network",
+      "name",
+      "shortName",
+      "explorer.name",
+      "explorer.baseUrl",
+      "explorer.txPath",
+      "explorer.addressPath",
+    ]);
+    expect(report.changes.every((change) => change.change === "added")).toBe(true);
+    expect(report.changes.every((change) => change.before === null)).toBe(true);
+    expect(report.groups).toHaveLength(1);
+    expect(report.groups[0]?.environment).toBe("mainnet");
+  });
+
+  it("groups a removed chain under the environment it was removed from", () => {
+    const report = compareChainRegistries({ stellar: CHAINS.stellar }, {});
+    expect(report.total).toBe(9);
+    expect(report.changes.every((change) => change.change === "removed")).toBe(true);
+    expect(report.changes.every((change) => change.after === null)).toBe(true);
+    expect(report.groups[0]?.environment).toBe("mainnet");
+    expect(report.changes.map((change) => change.field)).toContain("explorer.contractPath");
+  });
+
+  it("calls an alias appearing or disappearing added and removed, not changed", () => {
+    const report = compareChainRegistries(
+      { arc: CHAINS.arc, sepolia: CHAINS.sepolia },
+      {
+        arc: { ...evm("arc"), axelarName: "arc" },
+        sepolia: { ...evm("sepolia"), axelarName: null },
+      },
+    );
+    expect(report.changes).toEqual([
+      {
+        environment: "mainnet",
+        category: "alias",
+        field: "axelarName",
+        chain: "arc",
+        change: "added",
+        before: null,
+        after: "arc",
+      },
+      {
+        environment: "testnet",
+        category: "alias",
+        field: "axelarName",
+        chain: "sepolia",
+        change: "removed",
+        before: "ethereum-sepolia",
+        after: null,
+      },
+    ]);
+  });
+
+  it("does not let a chain move environment without saying so", () => {
+    const report = compareChainRegistries(
+      { base: CHAINS.base },
+      { base: { ...evm("base"), network: "testnet" as const } },
+    );
+    expect(report.changes).toEqual([
+      {
+        environment: "testnet",
+        category: "environment",
+        field: "network",
+        chain: "base",
+        change: "changed",
+        before: "mainnet",
+        after: "testnet",
+      },
+    ]);
+    expect(formatRegistryDiffReport(report)).toContain("1 label, alias, explorer or environment");
+  });
+
+  it("ignores routing and deployment facts, which are compared elsewhere", () => {
+    const report = compareChainRegistries(
+      { base: CHAINS.base, stellar: CHAINS.stellar },
+      {
+        base: {
+          ...evm("base"),
+          chainId: 9999,
+          cctpDomain: 99,
+          defaultRpcUrl: "https://rpc.example.invalid",
+          quirks: [],
+        },
+        stellar: {
+          ...stellar("stellar"),
+          networkPassphrase: "Some other network ; September 2015",
+          defaultRpcUrl: "https://rpc.example.invalid",
+        },
+      },
+    );
+    expect(report.total).toBe(0);
+  });
+
+  it("keeps a label with a quote or a newline on one report line", () => {
+    const report = compareChainRegistries(
+      { base: CHAINS.base },
+      { base: { ...evm("base"), name: 'Base "Chain"\nNext' } },
+    );
+    const lines = formatRegistryDiffReport(report).trimEnd().split("\n");
+    expect(lines).toHaveLength(4);
+    expect(lines[3]).toBe('    base: "Base" -> "Base \\"Chain\\"\\nNext"');
+  });
+
+  it("refuses an entry filed under another chain's key", () => {
+    expect(() => compareChainRegistries({ base: CHAINS.ethereum }, {})).toThrow(
+      "registry entry ethereum is filed under base",
+    );
   });
 });
