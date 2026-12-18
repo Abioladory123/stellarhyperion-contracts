@@ -8,6 +8,18 @@
 /** A hex string with the prefix, which is what viem, ethers and every JSON RPC endpoint expect. */
 export type Hex = `0x${string}`;
 
+/** Length of the prefixed hex string produced for a given number of bytes. */
+export function toHexLength(byteLength: number): number {
+  if (!Number.isSafeInteger(byteLength) || byteLength < 0) {
+    throw new RangeError("byteLength must be a non-negative safe integer");
+  }
+  const length = byteLength * 2 + 2;
+  if (!Number.isSafeInteger(length)) {
+    throw new RangeError("hex length exceeds the safe integer range");
+  }
+  return length;
+}
+
 /** A byte array as lowercase prefixed hex. */
 export function toHex(bytes: Uint8Array): Hex {
   let out = "";
@@ -17,15 +29,7 @@ export function toHex(bytes: Uint8Array): Hex {
   return `0x${out}`;
 }
 
-/**
- * Hex back to bytes, with or without the prefix, refusing anything that is not even length.
- *
- * Pass `maxBytes` when the input is somebody else's: the budget is checked before the output
- * array is allocated, so an enormous string fails instead of becoming an enormous `Uint8Array`.
- * The public message parsers in this package do that for you; this argument only exists for
- * callers reading a string directly.
- */
-export function fromHex(value: string, maxBytes?: number): Uint8Array {
+function hexBodyAndLength(value: string, maxBytes?: number): { body: string; length: number } {
   const body = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value;
   if (body.length % 2 !== 0) {
     throw new RangeError(`hex needs an even number of digits, got ${String(body.length)}`);
@@ -41,6 +45,29 @@ export function fromHex(value: string, maxBytes?: number): Uint8Array {
       );
     }
   }
+  return { body, length };
+}
+
+/** Expected byte length of valid hex input, with the same prefix and limit rules as `fromHex`. */
+export function fromHexLength(value: string, maxBytes?: number): number {
+  const { body, length } = hexBodyAndLength(value, maxBytes);
+  for (let i = 0; i < length; i += 1) {
+    const pair = body.slice(i * 2, i * 2 + 2);
+    if (Number.isNaN(Number.parseInt(pair, 16))) throw new RangeError(`${pair} is not a hex byte`);
+  }
+  return length;
+}
+
+/**
+ * Hex back to bytes, with or without the prefix, refusing anything that is not even length.
+ *
+ * Pass `maxBytes` when the input is somebody else's: the budget is checked before the output
+ * array is allocated, so an enormous string fails instead of becoming an enormous `Uint8Array`.
+ * The public message parsers in this package do that for you; this argument only exists for
+ * callers reading a string directly.
+ */
+export function fromHex(value: string, maxBytes?: number): Uint8Array {
+  const { body, length } = hexBodyAndLength(value, maxBytes);
   const out = new Uint8Array(length);
   for (let i = 0; i < out.length; i += 1) {
     const pair = body.slice(i * 2, i * 2 + 2);
@@ -62,6 +89,18 @@ export function concatBytes(...parts: readonly Uint8Array[]): Uint8Array {
     offset += part.length;
   }
   return out;
+}
+
+/** Total byte length produced by `concatBytes`, without allocating the joined array. */
+export function concatBytesLength(...parts: readonly Uint8Array[]): number {
+  let total = 0;
+  for (const part of parts) {
+    total += part.length;
+    if (!Number.isSafeInteger(total)) {
+      throw new RangeError("concatenated byte length exceeds the safe integer range");
+    }
+  }
+  return total;
 }
 
 /** Constant time is not the point here; these are public wire formats, not secrets. */
@@ -102,6 +141,22 @@ export function bigIntToBytes(value: bigint, length: number): Uint8Array {
   return out;
 }
 
+/** Expected output length of `bigIntToBytes`, after verifying that the value fits. */
+export function bigIntToBytesLength(value: bigint, length: number): number {
+  if (value < 0n) throw new RangeError("negative values have no place on this wire");
+  if (!Number.isSafeInteger(length) || length < 0) {
+    throw new RangeError("length must be a non-negative safe integer");
+  }
+  let remaining = value;
+  for (let i = 0; i < length && remaining !== 0n; i += 1) {
+    remaining >>= 8n;
+  }
+  if (remaining !== 0n) {
+    throw new RangeError(`${value.toString()} does not fit in ${String(length)} bytes`);
+  }
+  return length;
+}
+
 /** ASCII to bytes. Strkeys are base32, so every character is one byte and stays one byte. */
 export function asciiToBytes(value: string): Uint8Array {
   const out = new Uint8Array(value.length);
@@ -111,6 +166,14 @@ export function asciiToBytes(value: string): Uint8Array {
     out[i] = code;
   }
   return out;
+}
+
+/** Expected byte length of ASCII input, rejecting characters `asciiToBytes` cannot encode. */
+export function asciiToBytesLength(value: string): number {
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) > 0x7f) throw new RangeError(`${value} is not ASCII`);
+  }
+  return value.length;
 }
 
 /** Bytes back to ASCII. */
