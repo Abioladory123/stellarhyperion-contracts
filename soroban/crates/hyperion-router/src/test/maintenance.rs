@@ -305,3 +305,29 @@ fn archived_snapshot_restores_only_recorded_claim_and_never_redirects_or_repeats
         Err(Ok(HyperionError::ClaimAlreadySettled))
     );
 }
+
+#[test]
+fn empty_maintenance_scans_stay_empty_after_ledger_growth() {
+    let w = World::bare();
+    w.env.as_contract(&w.router_id, || {
+        assert_eq!(storage::claim_count(&w.env), 0);
+    });
+    for _ in 0..3 {
+        // No matching keys: the cursor never advances past the start and nothing is invented.
+        assert_eq!(w.router().archive_settled_claims(&0, &32), 0);
+        assert!(w.router().audit_claim(&1).is_none());
+        assert_eq!(
+            w.router().claim_history(&1),
+            crate::ClaimHistory::Unavailable
+        );
+        w.env.as_contract(&w.router_id, || {
+            assert!(storage::claim(&w.env, 1).is_none());
+            assert!(storage::claim_provenance(&w.env, 1).is_none());
+            assert!(storage::claim_settled_at(&w.env, 1).is_none());
+            assert!(!storage::is_claim_archived(&w.env, 1));
+            assert_eq!(storage::claim_count(&w.env), 0);
+        });
+        w.advance_time(storage::MIN_CLAIM_RETENTION_SECONDS);
+        w.advance_ledgers(50_000);
+    }
+}
