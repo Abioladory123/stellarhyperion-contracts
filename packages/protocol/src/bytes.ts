@@ -17,6 +17,47 @@ export function toHex(bytes: Uint8Array): Hex {
   return `0x${out}`;
 }
 
+/** Options for `formatGroupedHex`. Both counts are in bytes, not hex digits. */
+export interface GroupedHexOptions {
+  /** Bytes per group. Defaults to 4, so each group is eight hex digits. */
+  bytesPerGroup?: number;
+  /**
+   * Show at most this many bytes, counting the rest in the suffix instead of showing them.
+   * Leave it out to show every byte.
+   */
+  maxBytes?: number;
+}
+
+/**
+ * Hex grouped for a human reading a log line, which is the only job this has.
+ *
+ * Display only. The separators and the truncation suffix mean the result is not an encoding,
+ * and nothing should parse it back or put it on chain; `toHex` stays the canonical form.
+ * Without `maxBytes` every byte is shown, in order, so stripping the prefix and the separators
+ * gives back exactly `toHex(bytes)`. With it, the cut is explicit: the suffix says how many
+ * bytes were left out, so a shortened line can never pass for the whole value.
+ */
+export function formatGroupedHex(bytes: Uint8Array, options: GroupedHexOptions = {}): string {
+  const bytesPerGroup = options.bytesPerGroup ?? 4;
+  if (!Number.isSafeInteger(bytesPerGroup) || bytesPerGroup < 1) {
+    throw new RangeError("bytesPerGroup must be a positive safe integer");
+  }
+  const maxBytes = options.maxBytes;
+  if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
+    throw new RangeError("maxBytes must be a non-negative safe integer");
+  }
+  const shown = maxBytes === undefined ? bytes.length : Math.min(maxBytes, bytes.length);
+  const groups: string[] = [];
+  for (let start = 0; start < shown; start += bytesPerGroup) {
+    const end = Math.min(start + bytesPerGroup, shown);
+    groups.push(toHex(bytes.subarray(start, end)).slice(2));
+  }
+  const grouped = `0x${groups.join(" ")}`;
+  const remaining = bytes.length - shown;
+  if (remaining === 0) return grouped;
+  return `${grouped} … (+${String(remaining)} more ${remaining === 1 ? "byte" : "bytes"})`;
+}
+
 /**
  * Hex back to bytes, with or without the prefix, refusing anything that is not even length.
  *
