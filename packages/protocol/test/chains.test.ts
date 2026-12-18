@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   CCTP_DOMAIN_NAMES,
   CHAINS,
+  CHAIN_ALIASES,
   CHAIN_KEYS,
   MAINNET_CHAINS,
   TESTNET_CHAINS,
   addressUrl,
+  canonicalChainKeyFor,
   cctpDomainName,
   chain,
+  chainAliasDeprecationHint,
   chainByCctpDomain,
   chainByEvmId,
   chainByKey,
@@ -20,6 +23,7 @@ import {
   isChainKey,
   isEvmChain,
   isStellarChain,
+  resolveChainKey,
   stellarChainFor,
   txUrl,
 } from "../src/chains.js";
@@ -196,6 +200,78 @@ describe("CCTP domains", () => {
     expect(CCTP_DOMAIN_NAMES[26]).toBe("Arc");
     expect(cctpDomainName(0)).toBe("Ethereum");
     expect(cctpDomainName(4_242)).toContain("4242");
+  });
+});
+
+describe("legacy chain aliases", () => {
+  it("maps every alias at a chain the registry knows, and never at a canonical key", () => {
+    for (const [alias, key] of Object.entries(CHAIN_ALIASES)) {
+      expect(isChainKey(key)).toBe(true);
+      expect(CHAINS[key].key).toBe(key);
+      // A spelling that is itself a key would make the alias table fight the registry.
+      expect(isChainKey(alias)).toBe(false);
+      expect(chainByKey(alias)).toBeNull();
+      expect(canonicalChainKeyFor(alias)).toBe(key);
+    }
+    expect(new Set(Object.keys(CHAIN_ALIASES)).size).toBe(Object.keys(CHAIN_ALIASES).length);
+  });
+
+  it("reports the canonical key, the registry entry and a hint for a legacy alias", () => {
+    const lookup = resolveChainKey("eth");
+    expect(lookup?.key).toBe("ethereum");
+    expect(lookup?.chain).toBe(CHAINS.ethereum);
+    expect(lookup?.alias).toBe("eth");
+    expect(lookup?.deprecationHint).toContain("eth");
+    expect(lookup?.deprecationHint).toContain("ethereum");
+    expect(lookup?.deprecationHint).toContain("canonical");
+
+    for (const [alias, key] of Object.entries(CHAIN_ALIASES)) {
+      const resolved = resolveChainKey(alias);
+      expect(resolved?.key).toBe(key);
+      expect(resolved?.chain.key).toBe(key);
+      expect(resolved?.alias).toBe(alias);
+      expect(resolved?.deprecationHint).toBe(chainAliasDeprecationHint(alias));
+      expect(chainAliasDeprecationHint(alias)).toContain(key);
+    }
+  });
+
+  it("reports a null alias and a null hint for input that was already canonical", () => {
+    for (const key of CHAIN_KEYS) {
+      const resolved = resolveChainKey(key);
+      expect(resolved?.key).toBe(key);
+      expect(resolved?.chain).toBe(CHAINS[key]);
+      expect(resolved?.alias).toBeNull();
+      expect(resolved?.deprecationHint).toBeNull();
+      expect(chainAliasDeprecationHint(key)).toBeNull();
+    }
+  });
+
+  it("trims surrounding whitespace, because saved preferences grow it", () => {
+    const resolved = resolveChainKey("  stellar-mainnet  ");
+    expect(resolved?.key).toBe("stellar");
+    expect(resolved?.alias).toBe("stellar-mainnet");
+    expect(resolved?.chain).toBe(CHAINS.stellar);
+  });
+
+  it("does not make an unknown alias silently succeed", () => {
+    for (const unknown of ["solana", "eth-mainnet", "ETH", "stellarMainnet", ""]) {
+      expect(canonicalChainKeyFor(unknown)).toBeNull();
+      expect(chainAliasDeprecationHint(unknown)).toBeNull();
+      expect(resolveChainKey(unknown)).toBeNull();
+      expect(isChainKey(unknown)).toBe(false);
+      expect(chainByKey(unknown)).toBeNull();
+    }
+  });
+
+  it("keeps the alias lookup case sensitive, matching the capitalised Axelar ids it carries", () => {
+    expect(resolveChainKey("Ethereum")?.key).toBe("ethereum");
+    expect(resolveChainKey("Base")?.key).toBe("base");
+    expect(resolveChainKey("ethereum")?.alias).toBeNull();
+    expect(resolveChainKey("base-mainnet")?.key).toBe("base");
+    expect(resolveChainKey("hardhat")?.key).toBe("local");
+    expect(resolveChainKey("stellar-mainnet")?.key).toBe("stellar");
+    // The capitalized id of a chain with no alias entry stays unknown rather than folding.
+    expect(resolveChainKey("STELLAR")).toBeNull();
   });
 });
 

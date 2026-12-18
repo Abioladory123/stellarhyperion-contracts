@@ -22,7 +22,9 @@ import {
   chainKeyFromId,
   isEvmChain,
   isStellarChain,
+  resolveChainKey,
 } from "../src/chains.js";
+import { CHAIN_ALIASES } from "../src/registry/chains.js";
 import { RouteKind } from "../src/routes.js";
 import { isStellarAddress } from "../src/addresses.js";
 
@@ -305,5 +307,43 @@ describe("the local chain descriptor in the registry", () => {
     expect(chainKeyFromId(1)).toBe("ethereum");
     expect(chainKeyFromId(8453)).toBe("base");
     expect(chainKeyFromId(999_999)).toBeNull();
+  });
+});
+
+describe("legacy chain aliases through the registry surface", () => {
+  it("hands a consumer the canonical registry entry a legacy alias names", () => {
+    // A consumer that only held on to an old spelling still selects the same record the canonical
+    // key selects, and it is told which spelling to move to.
+    for (const [alias, key] of Object.entries(CHAIN_ALIASES)) {
+      const resolved = resolveChainKey(alias);
+      expect(resolved?.key).toBe(key);
+      expect(resolved?.chain).toBe(CHAIN_REGISTRY[key]);
+      expect(resolved?.chain).toBe(chain(key));
+      expect(resolved?.deprecationHint).toContain(key);
+    }
+
+    const eth = resolveChainKey("eth");
+    expect(eth?.chain.family).toBe("evm");
+    if (eth !== null && isEvmChain(eth.chain)) {
+      expect(eth.chain.chainId).toBe(1);
+      expect(eth.chain.cctpDomain).toBe(0);
+    } else {
+      throw new Error("the eth alias should resolve to the Ethereum EVM entry");
+    }
+
+    const stellarMainnet = resolveChainKey("stellar-mainnet");
+    if (stellarMainnet !== null && isStellarChain(stellarMainnet.chain)) {
+      expect(stellarMainnet.chain.networkPassphrase).toBe(
+        "Public Global Stellar Network ; September 2015",
+      );
+    } else {
+      throw new Error("the stellar-mainnet alias should resolve to the Stellar mainnet entry");
+    }
+  });
+
+  it("keeps unknown spellings unknown on the registry surface too", () => {
+    expect(resolveChainKey("solana")).toBeNull();
+    expect(resolveChainKey("ethereum-mainnet-2")).toBeNull();
+    expect(CHAIN_KEYS).not.toContain("eth");
   });
 });
