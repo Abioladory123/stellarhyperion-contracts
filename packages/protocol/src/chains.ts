@@ -408,7 +408,99 @@ export function chain(key: ChainKey): Chain {
   return found;
 }
 
+/**
+ * Legacy spellings for a chain, mapped to the canonical key each one names.
+ *
+ * Every entry is a spelling that already exists somewhere outside this package rather than a guess
+ * at what somebody might type. `eth` and `ethereum-mainnet` are the forms the Stellar Axelar
+ * adapter's peer label normalizer accepts beside `ethereum`, and `base-mainnet` sits beside `base`
+ * there for the same reason. `stellar-mainnet` is the network key the deployment copies have
+ * carried. `Ethereum` and `Base` are Axelar's own capitalised mainnet ids, which is the one place
+ * this registry is deliberately case sensitive. `hardhat` names the other local node the `local`
+ * entry answers for, the one reporting chain id 1337 where Anvil reports 31337.
+ *
+ * Nothing beyond this list resolves. A spelling with no such history stays unknown, because an
+ * alias that silently succeeded would turn a typo into a transfer to a chain the caller never
+ * named.
+ */
+export const CHAIN_ALIASES: Readonly<Record<string, ChainKey>> = Object.freeze({
+  eth: "ethereum",
+  "ethereum-mainnet": "ethereum",
+  Ethereum: "ethereum",
+  "base-mainnet": "base",
+  Base: "base",
+  "stellar-mainnet": "stellar",
+  hardhat: "local",
+});
+
+/** What the opt-in chain key lookup reports, including how the key was reached. */
+export interface ChainKeyLookup {
+  /** The normalized chain identifier: the canonical key every other lookup expects. */
+  readonly key: ChainKey;
+  /** The registry entry that key names. */
+  readonly chain: Chain;
+  /** The legacy spelling that resolved, or null when the input was already canonical. */
+  readonly alias: string | null;
+  /**
+   * A sentence to log or show when the input was a legacy alias, and null when it was not.
+   */
+  readonly deprecationHint: string | null;
+}
+
+/**
+ * The canonical key a spelling names, without saying anything about how it was spelled.
+ *
+ * Canonical keys win over aliases, so a spelling cannot be both. Unknown spellings return null
+ * rather than a nearest match, because a suggestion that resolves is a suggestion that routes.
+ */
+export function canonicalChainKeyFor(value: string): ChainKey | null {
+  const trimmed = value.trim();
+  if (isChainKey(trimmed)) return trimmed;
+  const target = (CHAIN_ALIASES as Record<string, ChainKey | undefined>)[trimmed];
+  return target !== undefined && isChainKey(target) ? target : null;
+}
+
+/**
+ * The deprecation sentence for a legacy alias, or null for a canonical key or an unknown spelling.
+ *
+ * Names both spellings, so a log line answers the question somebody actually has, which is what to
+ * write instead of what was wrong.
+ */
+export function chainAliasDeprecationHint(value: string): string | null {
+  const trimmed = value.trim();
+  const key = canonicalChainKeyFor(trimmed);
+  if (key === null || trimmed === key) return null;
+  return `"${trimmed}" is a legacy chain alias; use the canonical chain key "${key}" instead.`;
+}
+
+/**
+ * The opt-in lookup that resolves a canonical key or a known legacy alias.
+ *
+ * This is the only surface that maps an alias, and it reports the mapping rather than hiding it:
+ * the result carries the normalized key and the registry entry it names, plus the alias that
+ * resolved and a deprecation hint for it. Canonical input reports a null alias and a null hint, so
+ * a caller can log the hint unconditionally and stay quiet for everybody who spelled it right.
+ *
+ * Unknown spellings return null. They do not fall through to a canonical guess, and the strict
+ * lookups (`isChainKey`, `chainByKey`, `chain`) never accepted an alias in the first place, so a
+ * typo fails where it was made instead of selecting a chain.
+ */
+export function resolveChainKey(value: string): ChainKeyLookup | null {
+  const trimmed = value.trim();
+  const key = canonicalChainKeyFor(trimmed);
+  if (key === null) return null;
+  const alias = trimmed === key ? null : trimmed;
+  return {
+    key,
+    chain: chain(key),
+    alias,
+    deprecationHint: alias === null ? null : chainAliasDeprecationHint(trimmed),
+  };
+}
+
 export function chainByKey(value: string): Chain | null {
+  // Strict on purpose. Legacy spellings do not resolve here; `resolveChainKey` is the opt-in
+  // lookup that reports the canonical key and a deprecation hint for them.
   return isChainKey(value) ? CHAINS[value] : null;
 }
 

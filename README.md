@@ -163,6 +163,8 @@ a rail that carries no payload cannot deliver to an M address. Allbridge is that
 refuses the combination up front rather than delivering to the underlying G account, because those
 are different recipients and one of them is an exchange that will not credit anybody.
 
+**A legacy chain spelling must not resolve as if it were canonical.** Older consumers still send `eth`, `ethereum-mainnet`, `base-mainnet`, `stellar-mainnet`, the capitalised Axelar ids `Ethereum` and `Base`, and `hardhat` for the 1337 local node. The strict lookups (`isChainKey`, `chainByKey`, `chain`) refuse all of them, so a typo fails where it was made rather than selecting a chain. The opt-in `resolveChainKey` is the one surface that maps them: it returns the normalized canonical key with the registry entry it names, alongside the alias that resolved and a deprecation hint naming the key to move to. Canonical input comes back with a null alias and a null hint, and any spelling outside `CHAIN_ALIASES`, including one differing only in case, returns null rather than a nearest guess.
+
 **A frozen recipient must not be able to wedge a delivery.** USDC can freeze an account, and by the
 time a message is attested the counterpart is already burned on the far side, so reverting would
 destroy the money rather than delay it. A delivery that cannot be handed over parks as a claim that
