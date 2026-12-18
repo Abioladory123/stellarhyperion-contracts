@@ -517,3 +517,186 @@ export const CCTP_DOMAIN_NAMES: Readonly<Record<number, string>> = {
 export function cctpDomainName(domain: number): string {
   return CCTP_DOMAIN_NAMES[domain] ?? `domain ${String(domain)}`;
 }
+
+/**
+ * A diff of the registry's labels, aliases and explorer fields, grouped for a CI log.
+ *
+ * This is deliberately not a deployment comparison. `compareDeploymentSets` answers whether
+ * contract addresses and other trust facts moved; this answers whether what a chain is called,
+ * what Axelar calls it, and where its explorer links point moved. Keeping the two apart means a
+ * label edit never reads as a trust change, and an address change never hides among label edits.
+ * Routing facts such as rpc endpoints, chain ids and CCTP domains are left out for the same
+ * reason. The one exception is `network`: without it a chain could move between environments
+ * and the report would call that no change, while quietly regrouping everything else about it.
+ */
+export type RegistryDiffCategory = "environment" | "label" | "alias" | "explorer";
+
+export type RegistryDiffField =
+  | "network"
+  | "name"
+  | "shortName"
+  | "axelarName"
+  | "explorer.name"
+  | "explorer.baseUrl"
+  | "explorer.txPath"
+  | "explorer.addressPath"
+  | "explorer.contractPath";
+
+/** One label, alias or explorer difference. `null` means the value is absent on that side. */
+export interface RegistryDiffChange {
+  /** The environment the change is grouped under: the after side, or before for a removal. */
+  readonly environment: NetworkMode;
+  readonly category: RegistryDiffCategory;
+  readonly field: RegistryDiffField;
+  readonly chain: ChainKey;
+  readonly change: "added" | "removed" | "changed";
+  readonly before: string | null;
+  readonly after: string | null;
+}
+
+export interface RegistryDiffFieldGroup {
+  readonly field: RegistryDiffField;
+  readonly category: RegistryDiffCategory;
+  readonly changes: readonly RegistryDiffChange[];
+}
+
+export interface RegistryDiffEnvironmentGroup {
+  readonly environment: NetworkMode;
+  readonly fields: readonly RegistryDiffFieldGroup[];
+}
+
+export interface RegistryDiffReport {
+  readonly total: number;
+  /** Every change, sorted by environment, then field, then chain key. */
+  readonly changes: readonly RegistryDiffChange[];
+  /** The same changes grouped by environment and then by field. Empty groups are omitted. */
+  readonly groups: readonly RegistryDiffEnvironmentGroup[];
+}
+
+/**
+ * One side of a registry diff. Partial, so a snapshot taken before a chain was added (or after
+ * one was removed) compares cleanly against the full registry instead of needing filler entries.
+ */
+export type ChainRegistrySnapshot = Readonly<Partial<Record<ChainKey, Chain>>>;
+
+const REGISTRY_DIFF_FIELDS: readonly {
+  readonly field: RegistryDiffField;
+  readonly category: RegistryDiffCategory;
+  readonly read: (entry: Chain) => string | null;
+}[] = [
+  { field: "network", category: "environment", read: (entry) => entry.network },
+  { field: "name", category: "label", read: (entry) => entry.name },
+  { field: "shortName", category: "label", read: (entry) => entry.shortName },
+  { field: "axelarName", category: "alias", read: (entry) => entry.axelarName },
+  { field: "explorer.name", category: "explorer", read: (entry) => entry.explorer.name },
+  { field: "explorer.baseUrl", category: "explorer", read: (entry) => entry.explorer.baseUrl },
+  { field: "explorer.txPath", category: "explorer", read: (entry) => entry.explorer.txPath },
+  {
+    field: "explorer.addressPath",
+    category: "explorer",
+    read: (entry) => entry.explorer.addressPath,
+  },
+  {
+    field: "explorer.contractPath",
+    category: "explorer",
+    read: (entry) => entry.explorer.contractPath,
+  },
+];
+
+/**
+ * Compare two registry snapshots on labels, aliases and explorer fields only.
+ *
+ * The report is deterministic: mainnet before testnet, fields in the order they are declared
+ * above, chains by key, whatever order either snapshot lists its entries in. It is plain data
+ * with `null` for an absent value, so CI can assert on it as JSON or print it with
+ * `formatRegistryDiffReport`. An entry filed under a key that is not its own is refused rather
+ * than diffed, because the key is the identity the grouping is built on.
+ */
+export function compareChainRegistries(
+  before: ChainRegistrySnapshot,
+  after: ChainRegistrySnapshot,
+): RegistryDiffReport {
+  const keys = new Set<string>([...Object.keys(before), ...Object.keys(after)]);
+  const changes: RegistryDiffChange[] = [];
+
+  for (const key of [...keys].sort()) {
+    if (!isChainKey(key)) {
+      throw new RangeError(`registry diff has no chain called ${key}`);
+    }
+    const oldEntry = before[key];
+    const newEntry = after[key];
+    for (const entry of [oldEntry, newEntry]) {
+      if (entry !== undefined && entry.key !== key) {
+        throw new RangeError(`registry entry ${entry.key} is filed under ${key}`);
+      }
+    }
+    const environment = (newEntry ?? oldEntry)?.network;
+    if (environment === undefined) continue;
+
+    for (const { field, category, read } of REGISTRY_DIFF_FIELDS) {
+      const beforeValue = oldEntry === undefined ? null : read(oldEntry);
+      const afterValue = newEntry === undefined ? null : read(newEntry);
+      if (beforeValue === afterValue) continue;
+      changes.push({
+        environment,
+        category,
+        field,
+        chain: key,
+        change: beforeValue === null ? "added" : afterValue === null ? "removed" : "changed",
+        before: beforeValue,
+        after: afterValue,
+      });
+    }
+  }
+
+  const fieldOrder = new Map(REGISTRY_DIFF_FIELDS.map(({ field }, index) => [field, index]));
+  changes.sort((left, right) => {
+    if (left.environment !== right.environment) {
+      return left.environment === "mainnet" ? -1 : 1;
+    }
+    const byField = (fieldOrder.get(left.field) ?? 0) - (fieldOrder.get(right.field) ?? 0);
+    if (byField !== 0) return byField;
+    return left.chain < right.chain ? -1 : left.chain > right.chain ? 1 : 0;
+  });
+
+  const groups: RegistryDiffEnvironmentGroup[] = [];
+  for (const environment of ["mainnet", "testnet"] as const) {
+    const fields: RegistryDiffFieldGroup[] = [];
+    for (const { field, category } of REGISTRY_DIFF_FIELDS) {
+      const grouped = changes.filter(
+        (change) => change.environment === environment && change.field === field,
+      );
+      if (grouped.length > 0) fields.push({ field, category, changes: grouped });
+    }
+    if (fields.length > 0) groups.push({ environment, fields });
+  }
+
+  return { total: changes.length, changes, groups };
+}
+
+/**
+ * A plain-text rendering grouped by environment and field, one line per change, for a CI log.
+ *
+ * Values are JSON quoted, so a label containing a quote or a newline stays on its own line
+ * instead of breaking the shape of the report around it.
+ */
+export function formatRegistryDiffReport(report: RegistryDiffReport): string {
+  if (report.total === 0) {
+    return "registry diff: no label, alias, explorer or environment changes\n";
+  }
+  const lines = [
+    `registry diff: ${String(report.total)} label, alias, explorer or environment ` +
+      `change${report.total === 1 ? "" : "s"}`,
+  ];
+  const value = (text: string | null): string => (text === null ? "absent" : JSON.stringify(text));
+  for (const group of report.groups) {
+    lines.push(group.environment);
+    for (const { field, changes } of group.fields) {
+      lines.push(`  ${field}`);
+      for (const change of changes) {
+        lines.push(`    ${change.chain}: ${value(change.before)} -> ${value(change.after)}`);
+      }
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
