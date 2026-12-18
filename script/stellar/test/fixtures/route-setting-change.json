@@ -1,0 +1,4 @@
+{
+  "action": { "method": "SetRouteMaxSingleTransfer", "args": { "route": "Cctp", "limit": "5000" } },
+  "current": { "route.max_single_transfer": "5000" }
+}
