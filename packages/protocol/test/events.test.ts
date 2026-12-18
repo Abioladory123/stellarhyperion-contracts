@@ -442,11 +442,15 @@ describe("the Soroban router event fixtures", () => {
       inspectSorobanRouterEvent(variant("outbound", 0, (t) => ({ topic: [t[0]!, sym("pause")] }))),
       "UninspectedEvent",
     );
+    const raw = fixtures[0]!;
     refused(
-      inspectSorobanRouterEvent(
-        variant("outbound", 0, (t) => ({ topic: [t[0]!, sym("teleport")] })),
-      ),
+      inspectSorobanRouterEvent({
+        ...raw,
+        topic: [raw.topic[0]!, encode(sym("teleport")), "not-base64"],
+        value: "not-base64",
+      }),
       "UnknownEvent",
+      "topic[1]",
     );
     refused(
       inspectSorobanRouterEvent(variant("outbound", 0, (t) => ({ topic: t.slice(0, 3) }))),
@@ -540,13 +544,58 @@ describe("the Soroban router event fixtures", () => {
     );
   });
 
+  it("reports bounded structural paths for malformed nested XDR", () => {
+    const nested = new Writer();
+    nested.u32(TAGS.map);
+    nested.u32(1);
+    nested.u32(1);
+    nested.u32(TAGS.symbol);
+    nested.variable(new TextEncoder().encode("transfer"));
+    nested.u32(TAGS.vec);
+    nested.u32(1);
+    nested.u32(1);
+    nested.u32(99);
+
+    const fixture = fixtures[0]!;
+    const result = inspectSorobanRouterEvent({
+      ...fixture,
+      value: Buffer.from(nested.bytes()).toString("base64"),
+    });
+    refused(result, "MalformedEncoding", "value.map[0].val.vec[0]");
+    if (!result.ok) {
+      expect(result.diagnostics[0]!.path.length).toBeLessThanOrEqual(256);
+      expect(result.diagnostics[0]!.detail).not.toContain(
+        Buffer.from(nested.bytes()).toString("base64"),
+      );
+    }
+
+    let deep = Uint8Array.of(0, 0, 0, 99);
+    for (let i = 0; i < 65; i += 1) {
+      const wrapper = new Writer();
+      wrapper.u32(TAGS.vec);
+      wrapper.u32(1);
+      wrapper.u32(1);
+      wrapper.raw(deep);
+      deep = wrapper.bytes();
+    }
+    const deeplyNested = inspectSorobanRouterEvent({
+      ...fixture,
+      value: Buffer.from(deep).toString("base64"),
+    });
+    expect(deeplyNested.ok).toBe(false);
+    if (!deeplyNested.ok) {
+      expect(deeplyNested.diagnostics[0]!.path.length).toBeLessThanOrEqual(256);
+      expect(deeplyNested.diagnostics[0]!.path).toContain("...");
+    }
+  });
+
   it("names the byte where malformed XDR or base64 breaks", () => {
     const f = fixtures[0]!;
     const bytes = decodeBase64(f.value);
     const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
     const at = (value: string) => {
       const r = inspectSorobanRouterEvent({ ...f, value });
-      refused(r, "MalformedEncoding", "value");
+      refused(r, "MalformedEncoding");
       return r.ok ? "" : r.diagnostics[0]!.detail;
     };
     expect(at(b64(bytes.slice(0, bytes.length - 3)))).toMatch(

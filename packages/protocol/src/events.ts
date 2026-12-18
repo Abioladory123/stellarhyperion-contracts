@@ -63,7 +63,7 @@ export type EventDiagnosticCode =
 
 export interface EventDiagnostic {
   readonly code: EventDiagnosticCode;
-  /** Where in the input, e.g. `topic[2]`, `value.transfer.gross_amount` or `data[0x40]`. */
+  /** Where in the input, including bounded XDR map/vector indices, without embedding payload bytes. */
   readonly path: string;
   readonly detail: string;
 }
@@ -316,21 +316,50 @@ export type ScValue =
     };
 
 const MAX_XDR_DEPTH = 64;
+const MAX_DIAGNOSTIC_PATH_LENGTH = 256;
 const SYMBOL_CHARS = /^[A-Za-z0-9_]*$/;
+
+function boundedPath(path: string): string {
+  if (path.length <= MAX_DIAGNOSTIC_PATH_LENGTH) return path;
+  const rootEnd = path.indexOf(".");
+  const prefixLength = rootEnd < 0 ? Math.min(path.length, 80) : Math.min(rootEnd, 80);
+  const suffixLength = MAX_DIAGNOSTIC_PATH_LENGTH - prefixLength - 3;
+  return `${path.slice(0, prefixLength)}...${path.slice(-suffixLength)}`;
+}
+
+function nestedPath(path: string, segment: string): string {
+  return boundedPath(`${path}.${segment}`);
+}
 
 class XdrReader {
   offset = 0;
   private readonly view: DataView;
+  private currentPath: string;
 
   constructor(
     private readonly bytes: Uint8Array,
-    private readonly path: string,
+    path: string,
   ) {
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    this.currentPath = boundedPath(path);
+  }
+
+  at<T>(path: string, read: () => T): T {
+    const previousPath = this.currentPath;
+    this.currentPath = boundedPath(path);
+    try {
+      return read();
+    } finally {
+      this.currentPath = previousPath;
+    }
   }
 
   fail(detail: string): never {
-    refuse("MalformedEncoding", this.path, `${detail} at byte ${String(this.offset)}`);
+    refuse(
+      "MalformedEncoding",
+      this.currentPath,
+      `${detail} at byte ${String(this.offset)}`,
+    );
   }
 
   remaining(): number {
@@ -407,81 +436,90 @@ class XdrReader {
   }
 }
 
-function readScVal(r: XdrReader, depth: number): ScValue {
-  if (depth > MAX_XDR_DEPTH) r.fail(`nesting deeper than ${String(MAX_XDR_DEPTH)}`);
-  const tag = r.u32("ScVal type");
-  switch (tag) {
-    case 0:
-      return { type: "bool", value: r.bool("bool") };
-    case 1:
-      return { type: "void" };
-    case 2: {
-      const errorType = r.u32("error type");
-      if (errorType > 9) r.fail(`unknown error type ${String(errorType)}`);
-      return { type: "error", errorType, code: r.u32("error code") };
-    }
-    case 3:
-      return { type: "u32", value: r.u32("u32") };
-    case 4:
-      return { type: "i32", value: r.i32("i32") };
-    case 5:
-      return { type: "u64", value: r.u64("u64") };
-    case 6:
-      return { type: "i64", value: r.i64("i64") };
-    case 7:
-      return { type: "timepoint", value: r.u64("timepoint") };
-    case 8:
-      return { type: "duration", value: r.u64("duration") };
-    case 9: {
-      const hi = r.u64("u128 hi");
-      return { type: "u128", value: (hi << 64n) | r.u64("u128 lo") };
-    }
-    case 10: {
-      const hi = r.i64("i128 hi");
-      return { type: "i128", value: (hi << 64n) | r.u64("i128 lo") };
-    }
-    case 11:
-    case 12: {
-      const signed = tag === 12;
-      let value = signed ? r.i64("256 bit word") : r.u64("256 bit word");
-      for (let i = 0; i < 3; i += 1) value = (value << 64n) | r.u64("256 bit word");
-      return { type: signed ? "i256" : "u256", value };
-    }
-    case 13:
-      return { type: "bytes", value: r.variable("bytes") };
-    case 14:
-      return { type: "string", value: r.variable("string") };
-    case 15: {
-      const raw = r.variable("symbol", 32);
-      let text = "";
-      for (const byte of raw) text += String.fromCharCode(byte);
-      if (!SYMBOL_CHARS.test(text)) r.fail("symbol has a character outside [A-Za-z0-9_]");
-      return { type: "symbol", value: text };
-    }
-    case 16: {
-      if (!r.bool("vec presence")) return { type: "vec", value: null };
-      const count = r.u32("vec length");
-      if (count * 4 > r.remaining()) r.fail(`vec claims ${String(count)} elements`);
-      const items: ScValue[] = [];
-      for (let i = 0; i < count; i += 1) items.push(readScVal(r, depth + 1));
-      return { type: "vec", value: items };
-    }
-    case 17: {
-      if (!r.bool("map presence")) return { type: "map", value: null };
-      const count = r.u32("map length");
-      if (count * 8 > r.remaining()) r.fail(`map claims ${String(count)} entries`);
-      const entries: { key: ScValue; val: ScValue }[] = [];
-      for (let i = 0; i < count; i += 1) {
-        const key = readScVal(r, depth + 1);
-        entries.push({ key, val: readScVal(r, depth + 1) });
+function readScVal(r: XdrReader, depth: number, path: string): ScValue {
+  return r.at(path, () => {
+    if (depth > MAX_XDR_DEPTH) r.fail(`nesting deeper than ${String(MAX_XDR_DEPTH)}`);
+    const tag = r.u32("ScVal type");
+    switch (tag) {
+      case 0:
+        return { type: "bool", value: r.bool("bool") };
+      case 1:
+        return { type: "void" };
+      case 2: {
+        const errorType = r.u32("error type");
+        if (errorType > 9) r.fail(`unknown error type ${String(errorType)}`);
+        return { type: "error", errorType, code: r.u32("error code") };
       }
-      return { type: "map", value: entries };
+      case 3:
+        return { type: "u32", value: r.u32("u32") };
+      case 4:
+        return { type: "i32", value: r.i32("i32") };
+      case 5:
+        return { type: "u64", value: r.u64("u64") };
+      case 6:
+        return { type: "i64", value: r.i64("i64") };
+      case 7:
+        return { type: "timepoint", value: r.u64("timepoint") };
+      case 8:
+        return { type: "duration", value: r.u64("duration") };
+      case 9: {
+        const hi = r.u64("u128 hi");
+        return { type: "u128", value: (hi << 64n) | r.u64("u128 lo") };
+      }
+      case 10: {
+        const hi = r.i64("i128 hi");
+        return { type: "i128", value: (hi << 64n) | r.u64("i128 lo") };
+      }
+      case 11:
+      case 12: {
+        const signed = tag === 12;
+        let value = signed ? r.i64("256 bit word") : r.u64("256 bit word");
+        for (let i = 0; i < 3; i += 1) value = (value << 64n) | r.u64("256 bit word");
+        return { type: signed ? "i256" : "u256", value };
+      }
+      case 13:
+        return { type: "bytes", value: r.variable("bytes") };
+      case 14:
+        return { type: "string", value: r.variable("string") };
+      case 15: {
+        const raw = r.variable("symbol", 32);
+        let text = "";
+        for (const byte of raw) text += String.fromCharCode(byte);
+        if (!SYMBOL_CHARS.test(text)) r.fail("symbol has a character outside [A-Za-z0-9_]");
+        return { type: "symbol", value: text };
+      }
+      case 16: {
+        if (!r.bool("vec presence")) return { type: "vec", value: null };
+        const count = r.u32("vec length");
+        if (count * 4 > r.remaining()) {
+          r.at(nestedPath(path, "vec"), () => r.fail(`vec claims ${String(count)} elements`));
+        }
+        const items: ScValue[] = [];
+        for (let i = 0; i < count; i += 1) {
+          items.push(readScVal(r, depth + 1, nestedPath(path, `vec[${String(i)}]`)));
+        }
+        return { type: "vec", value: items };
+      }
+      case 17: {
+        if (!r.bool("map presence")) return { type: "map", value: null };
+        const count = r.u32("map length");
+        if (count * 8 > r.remaining()) {
+          r.at(nestedPath(path, "map"), () => r.fail(`map claims ${String(count)} entries`));
+        }
+        const entries: { key: ScValue; val: ScValue }[] = [];
+        for (let i = 0; i < count; i += 1) {
+          const entryPath = nestedPath(path, `map[${String(i)}]`);
+          const key = readScVal(r, depth + 1, nestedPath(entryPath, "key"));
+          entries.push({ key, val: readScVal(r, depth + 1, nestedPath(entryPath, "val")) });
+        }
+        return { type: "map", value: entries };
+      }
+      case 18:
+        return r.at(nestedPath(path, "address"), () => readScAddress(r));
+      default:
+        return r.fail(`ScVal type ${String(tag)} is not one a router event carries`);
     }
-    case 18:
-      return readScAddress(r);
-    default:
-      return r.fail(`ScVal type ${String(tag)} is not one a router event carries`);
-  }
+  });
 }
 
 function readScAddress(r: XdrReader): ScValue {
@@ -544,7 +582,7 @@ export function decodeScVal(
   }
   const bytes = typeof input === "string" ? decodeBase64(input, path, limits) : input;
   const reader = new XdrReader(bytes, path);
-  const value = readScVal(reader, 0);
+  const value = readScVal(reader, 0, path);
   reader.done();
   return value;
 }
@@ -705,13 +743,39 @@ export function inspectSorobanRouterEvent(
         `emitted by ${emitter ?? "an unknown contract"}, expected ${options.router}`,
       );
     }
-    const topics = event.topic.map((t, i) => decodeScVal(t, `topic[${String(i)}]`));
-    const namespace = topics[0];
+    const namespace =
+      event.topic[0] === undefined ? undefined : decodeScVal(event.topic[0], "topic[0]");
     if (namespace?.type !== "symbol" || namespace.value !== "hyperion") {
       refuse("NotRouterEvent", "topic[0]", "the first topic is not the symbol `hyperion`");
     }
-    const eventName = expectType(topics[1], "symbol", "topic[1]").value;
+    const eventNameValue =
+      event.topic[1] === undefined ? undefined : decodeScVal(event.topic[1], "topic[1]");
+    const eventName = expectType(eventNameValue, "symbol", "topic[1]").value;
     name = eventName;
+    if (
+      !["out", "in", "park", "settled", "replay", "claim_failure_v1"].includes(eventName)
+    ) {
+      if (/^claim_failure_v\d+$/.test(eventName)) {
+        refuse(
+          "UnsupportedEventVersion",
+          "topic[1]",
+          `${eventName}; this inspector reads claim_failure_v1`,
+        );
+      }
+      if (SOROBAN_UNINSPECTED.has(eventName)) {
+        refuse(
+          "UninspectedEvent",
+          "topic[1]",
+          `${eventName} is a router event outside the transfer lifecycle`,
+        );
+      }
+      refuse("UnknownEvent", "topic[1]", `${eventName} is not a known router event`);
+    }
+    const topics: (ScValue | undefined)[] = [
+      namespace,
+      eventNameValue,
+      ...event.topic.slice(2).map((topic, i) => decodeScVal(topic, `topic[${String(i + 2)}]`)),
+    ];
     const value = decodeScVal(event.value, "value");
     const base = {
       chain: "soroban" as const,
@@ -937,23 +1001,8 @@ export function inspectSorobanRouterEvent(
         };
         return { ok: true, event: record };
       }
-      default: {
-        if (/^claim_failure_v\d+$/.test(name)) {
-          refuse(
-            "UnsupportedEventVersion",
-            "topic[1]",
-            `${eventName}; this inspector reads claim_failure_v1`,
-          );
-        }
-        if (SOROBAN_UNINSPECTED.has(eventName)) {
-          refuse(
-            "UninspectedEvent",
-            "topic[1]",
-            `${eventName} is a router event outside the transfer lifecycle`,
-          );
-        }
+      default:
         return refuse("UnknownEvent", "topic[1]", `${eventName} is not a known router event`);
-      }
     }
   } catch (error) {
     if (error instanceof Refusal) return { ok: false, name, diagnostics: [error.diagnostic] };
