@@ -159,6 +159,11 @@ export function formatUnits(amount: bigint, decimals: number, maxFractionDigits?
  */
 export function parseUnits(value: string, decimals: number): bigint {
   assertDecimals(decimals);
+  // Check the runtime type before running the regex. RegExp.prototype.test coerces numbers into
+  // strings and throws engine-dependent TypeErrors on Symbols or null-prototype objects.
+  if (typeof value !== "string") {
+    fail("InvalidAmount", "amount must be a string");
+  }
   // Strict on purpose. No whitespace, no grouping separators, no sign, no exponent. An amount is
   // unsigned everywhere in this protocol, and a parser that accepted "-1" here would hand a
   // negative into `applyFee` and surface three frames later as something unrelated. For input a
@@ -187,6 +192,10 @@ export function parseUnits(value: string, decimals: number): bigint {
  * whether they want one dollar or a thousand, and a bridge does not get to guess that.
  */
 export function parseAmountInput(value: string, decimals: number): bigint {
+  assertDecimals(decimals);
+  if (typeof value !== "string") {
+    fail("InvalidAmount", "amount must be a string");
+  }
   const tidied = value.trim().replace(/[\s\u202f\u00a0'_]/g, "");
   return parseUnits(tidied, decimals);
 }

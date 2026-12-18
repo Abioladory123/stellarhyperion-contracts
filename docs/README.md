@@ -21,6 +21,8 @@ divergence.
 
 `EVM_LOCAL_STATE_RUNBOOK.md` documents repeatable Anvil local-state snapshot and reset workflows for `HyperionRouter` and its Foundry deployment scripts, what resetting destroys, and which fixture outputs are safe to share.
 
+`AMOUNT_ROUNDING_GRID.md` publishes fixture-backed base-unit rounding, floor-to-representable, retained-remainder (`dust`), and fee-plus-conversion examples across supported precision directions.
+
 ## Compatibility and migration notes
 
 - Hyperion note version 1 remains the only supported wire layout. Decoders dispatch by version
